@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/python/workflow_refs.py — resolve what the workflows name, before CI runs.
+tools/python/workflow_refs.py, resolve what the workflows name, before CI runs.
 
 Every red run in this workspace's CI history has the same shape: a job that
 dies before it tests anything, because a `run:` block names a path that moved
@@ -51,9 +51,9 @@ PATH_RE = re.compile(
 )
 RUN_RE = re.compile(r"^(\s*)(?:-\s+)?run:\s*(.*)$")
 RUNS_ON_RE = re.compile(r"^\s*(?:-\s+)?runs-on:\s*(.+?)\s*$")
-# Matrix legs name the runner under `os:`; `runs-on:` then reads
-# `${{ matrix.os }}`, so the retired-label check must read both.
-OS_RE = re.compile(r"^\s*(?:-\s+)?os:\s*['\"]?([A-Za-z0-9._-]+)['\"]?\s*$")
+# Matrix legs name the runner under `os:` or `runner:`; `runs-on:` then reads
+# `${{ matrix.os }}` / `${{ matrix.runner }}`, so check both.
+OS_RE = re.compile(r"^\s*(?:-\s+)?(?:os|runner):\s*['\"]?([A-Za-z0-9._-]+)['\"]?\s*$")
 
 
 def find_root(start):

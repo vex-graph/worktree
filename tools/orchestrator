@@ -1,5 +1,5 @@
 #!/bin/sh
-# tools/orchestrator — the workspace entry point.
+# tools/orchestrator, the workspace entry point.
 #
 # Three names, three jobs:
 #   b.sh                    the build engine (vex-graph/b.sh/b.sh), a standalone tool.
@@ -32,7 +32,7 @@ export B_HOME="${B_HOME:-$HOME/Library/Application Support/b.sh}"
 
 usage() {
     cat <<'MAP'
-tools/orchestrator — workspace entry point
+tools/orchestrator, workspace entry point
 
   orchestrator <verb> [...]      forwarded to the b engine
   orchestrator b <verb> [...]    same, spelled to name the engine

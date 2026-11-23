@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tools/repos.sh — one-pane cross-repo status for the shared stack under vex/.
+# tools/repos.sh, one-pane cross-repo status for the shared stack under vex/.
 # Local-only workspace helper.
 # Prints branch, dirty count, ahead/behind vs upstream, and last commit.
 set -u

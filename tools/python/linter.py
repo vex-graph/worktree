@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-tools/linter.py — automated style & architectural compliance checker for vexgraph.
+tools/linter.py, automated style & architectural compliance checker for vexgraph.
 
 Enforces laws codified in `PREFERENCES.md` (cite laws by Title, never number):
   - the Semantic Consistency Law: no arrow sugar, cast/pointer spelling,
     access depth, `nullptr` instead of `NULL`
+  - the Comment & Documentation Placement Law: zero comments inside function bodies
   - the Vertical Integration Law: no upstream layer inversions
   - the Canonical Include Paths Law: no '../' parent traversal
   - the Living Documentation Law: `;;OVERVIEW` and `;;DEFINITION` on .c/.m
@@ -15,9 +16,8 @@ The linter is read-only. `--fix` is the sole mutating mode and it only rewrites
 the mechanical subset (arrows, casts, `NULL`, control-flow spacing); it never
 reflows layout. Structural arrangement lives in `tools/arrange.py`.
 
-CI gates on a ratchet baseline so existing debt cannot grow:
-  python3 tools/linter.py --baseline .github/lint-baseline.json
-  python3 tools/linter.py --write-baseline .github/lint-baseline.json
+CI runs the linter strictly with zero baseline debt:
+  python3 tools/python/linter.py --no-color lib vex tools
 """
 
 import argparse
@@ -60,6 +60,7 @@ TEXT_SUFFIXES = (
 )
 
 SECTION_SIGN = "\u00a7"
+NON_ASCII_DASHES = ("\u2014", "\u2013")
 
 
 def strip_comments_and_strings(line, in_multiline_comment):
@@ -105,6 +106,340 @@ def strip_comments_and_strings(line, in_multiline_comment):
         i += 1
 
     return "".join(out), in_multiline_comment
+
+
+def extract_comments_outside_strings(line, in_multiline_comment):
+    """Return comment text on `line` outside string/char literals."""
+    out = []
+    i = 0
+    n = len(line)
+    in_ml = in_multiline_comment
+
+    while i < n:
+        if in_ml:
+            end = line.find("*/", i)
+            if end != -1:
+                out.append(line[i:end])
+                out.append(" ")
+                in_ml = False
+                i = end + 2
+                continue
+            out.append(line[i:])
+            break
+
+        if i + 1 < n and line[i:i + 2] == "/*":
+            in_ml = True
+            i += 2
+            continue
+
+        if i + 1 < n and line[i:i + 2] == "//":
+            out.append(line[i + 2:])
+            break
+
+        if line[i] in ('"', "'"):
+            quote = line[i]
+            i += 1
+            while i < n and line[i] != quote:
+                i += 2 if line[i] == "\\" else 1
+            i += 1
+            continue
+
+        i += 1
+
+    return "".join(out)
+
+
+def has_comment_outside_strings(line, in_multiline_comment):
+    """True when `line` contains a // or /* comment outside string/char literals."""
+    if in_multiline_comment:
+        return True
+    i = 0
+    n = len(line)
+    while i < n:
+        if i + 1 < n and line[i:i + 2] in ("//", "/*"):
+            return True
+        if line[i] in ('"', "'"):
+            quote = line[i]
+            i += 1
+            while i < n and line[i] != quote:
+                i += 2 if line[i] == "\\" else 1
+            i += 1
+            continue
+        i += 1
+    return False
+
+
+def find_line_comment(line, in_multiline_comment):
+    """Return index of '//' outside strings, char literals, and /* ... */ comments, or -1."""
+    i = 0
+    n = len(line)
+    in_ml = in_multiline_comment
+    while i < n:
+        if in_ml:
+            end = line.find("*/", i)
+            if end == -1:
+                return -1
+            in_ml = False
+            i = end + 2
+            continue
+        if i + 1 < n and line[i:i + 2] == "/*":
+            end = line.find("*/", i + 2)
+            if end == -1:
+                return -1
+            i = end + 2
+            continue
+        if i + 1 < n and line[i:i + 2] == "//":
+            return i
+        if line[i] in ('"', "'"):
+            quote = line[i]
+            i += 1
+            while i < n and line[i] != quote:
+                i += 2 if line[i] == "\\" else 1
+            i += 1
+            continue
+        i += 1
+    return -1
+
+
+def has_non_ascii_dash_outside_strings(line):
+    """True when `line` contains an em-dash or en-dash outside string/char literals."""
+    if not any(d in line for d in NON_ASCII_DASHES):
+        return False
+    i = 0
+    n = len(line)
+    while i < n:
+        if line[i] in ('"', "'"):
+            quote = line[i]
+            i += 1
+            while i < n and line[i] != quote:
+                i += 2 if line[i] == "\\" else 1
+            i += 1
+            continue
+        if line[i] in NON_ASCII_DASHES:
+            return True
+        i += 1
+    return False
+
+
+def replace_non_ascii_dashes_outside_strings(line):
+    """Replace em-dashes and en-dashes with '--' outside string/char literals."""
+    out = []
+    i = 0
+    n = len(line)
+    while i < n:
+        if line[i] in ('"', "'"):
+            quote = line[i]
+            j = i + 1
+            while j < n and line[j] != quote:
+                j += 2 if line[j] == "\\" else 1
+            j += 1
+            out.append(line[i:j])
+            i = j
+            continue
+        if line[i] in NON_ASCII_DASHES:
+            out.append("--")
+        else:
+            out.append(line[i])
+        i += 1
+    return "".join(out)
+
+
+def is_one_liner_function(code, depth):
+    """True when a file-scope function definition puts its entire { ... } body on one line."""
+    if depth != 0 or "{" not in code or "}" not in code:
+        return False
+    stripped = code.lstrip()
+    if not stripped or stripped.startswith("#"):
+        return False
+    if re.match(r"^(?:typedef|struct|union|enum)\b", stripped):
+        return False
+    before_brace = code.split("{", 1)[0]
+    if "=" in before_brace or ")" not in before_brace:
+        return False
+    m = RE_ACCESSOR_DEF.match(before_brace)
+    if not m or m.group(1) in CONTROL_WORDS:
+        return False
+    return True
+
+
+def is_one_liner_conditional(code, depth):
+    """True when an if/else conditional puts a statement on the same line."""
+    if depth <= 0:
+        return False
+    stripped = code.lstrip()
+    if not stripped or stripped.startswith("#"):
+        return False
+    m_if = re.match(r"^(?:else\s+)?if\s*\(", stripped)
+    if m_if:
+        open_idx = stripped.find("(", m_if.start())
+        paren = 0
+        close_idx = -1
+        for idx in range(open_idx, len(stripped)):
+            if stripped[idx] == "(":
+                paren += 1
+            elif stripped[idx] == ")":
+                paren -= 1
+                if paren == 0:
+                    close_idx = idx
+                    break
+        if close_idx == -1:
+            return False
+        tail = stripped[close_idx + 1:].strip()
+        return bool(tail) and not tail.startswith("{")
+    m_else = re.match(r"^else\b(?!\s+if\b)", stripped)
+    if m_else:
+        tail = stripped[m_else.end():].strip()
+        return bool(tail) and not tail.startswith("{")
+    return False
+
+
+def expand_one_liner_conditional(raw_line):
+    """Expand 'if (...) stmt;' or 'else stmt;' onto two indented lines."""
+    if "//" in raw_line or "/*" in raw_line:
+        return None
+    indent = raw_line[:len(raw_line) - len(raw_line.lstrip(" \t"))]
+    stripped = raw_line.lstrip(" \t").rstrip("\r\n")
+    m_if = re.match(r"^(?:else\s+)?if\s*\(", stripped)
+    if m_if:
+        open_idx = stripped.find("(", m_if.start())
+        paren = 0
+        close_idx = -1
+        i = open_idx
+        n = len(stripped)
+        while i < n:
+            ch = stripped[i]
+            if ch in ('"', "'"):
+                q = ch
+                i += 1
+                while i < n and stripped[i] != q:
+                    i += 2 if stripped[i] == "\\" else 1
+                i += 1
+                continue
+            if ch == "(":
+                paren += 1
+            elif ch == ")":
+                paren -= 1
+                if paren == 0:
+                    close_idx = i
+                    break
+            i += 1
+        if close_idx == -1:
+            return None
+        header = stripped[:close_idx + 1].rstrip()
+        tail = stripped[close_idx + 1:].strip()
+        if not tail or tail.startswith("{"):
+            return None
+        inner_line = f"{indent}    {tail}\n"
+        if is_one_liner_conditional(tail, 1):
+            nested = expand_one_liner_conditional(inner_line)
+            if nested is not None:
+                return f"{indent}{header}\n{nested}"
+        return f"{indent}{header}\n{inner_line}"
+    m_else = re.match(r"^else\b(?!\s+if\b)", stripped)
+    if m_else:
+        tail = stripped[m_else.end():].strip()
+        if not tail or tail.startswith("{"):
+            return None
+        inner_line = f"{indent}    {tail}\n"
+        if is_one_liner_conditional(tail, 1):
+            nested = expand_one_liner_conditional(inner_line)
+            if nested is not None:
+                return f"{indent}else\n{nested}"
+        return f"{indent}else\n{inner_line}"
+    return None
+
+
+def split_top_level_statements(body):
+    """Split a single-line function body into top-level statements by ';'."""
+    stmts = []
+    buf = []
+    paren = 0
+    brace = 0
+    i = 0
+    n = len(body)
+    while i < n:
+        ch = body[i]
+        if ch in ('"', "'"):
+            q = ch
+            j = i + 1
+            while j < n and body[j] != q:
+                j += 2 if body[j] == "\\" else 1
+            j += 1
+            buf.append(body[i:j])
+            i = j
+            continue
+        if ch == "(":
+            paren += 1
+        elif ch == ")":
+            paren -= 1
+        elif ch == "{":
+            brace += 1
+        elif ch == "}":
+            brace -= 1
+        buf.append(ch)
+        if ch == ";" and paren == 0 and brace == 0:
+            stmt = "".join(buf).strip()
+            if stmt:
+                stmts.append(stmt)
+            buf = []
+        i += 1
+    rem = "".join(buf).strip()
+    if rem:
+        return None
+    return stmts
+
+
+def expand_one_liner_function(raw_line):
+    """Expand a single-line function definition into multi-line form, expanding inner ifs."""
+    if "//" in raw_line or "/*" in raw_line:
+        return None
+    indent = raw_line[:len(raw_line) - len(raw_line.lstrip(" \t"))]
+    stripped = raw_line.rstrip("\r\n")
+    open_idx = -1
+    close_idx = -1
+    i = 0
+    n = len(stripped)
+    while i < n:
+        ch = stripped[i]
+        if ch in ('"', "'"):
+            q = ch
+            i += 1
+            while i < n and stripped[i] != q:
+                i += 2 if stripped[i] == "\\" else 1
+            i += 1
+            continue
+        if ch == "{" and open_idx == -1:
+            open_idx = i
+        elif ch == "}":
+            close_idx = i
+        i += 1
+    if open_idx == -1 or close_idx == -1 or close_idx <= open_idx:
+        return None
+    if stripped[close_idx + 1:].strip():
+        return None
+    header = stripped[:open_idx].rstrip()
+    body = stripped[open_idx + 1:close_idx].strip()
+    if not body:
+        return f"{header}\n{indent}{{\n{indent}}}\n"
+    stmts = split_top_level_statements(body)
+    if stmts is None:
+        return None
+    out_lines = [f"{header}\n", f"{indent}{{\n"]
+    prev_was_cond = False
+    for idx, stmt in enumerate(stmts):
+        if idx > 0 and prev_was_cond:
+            out_lines.append("\n")
+        if is_one_liner_conditional(stmt, 1):
+            expanded = expand_one_liner_conditional(f"{indent}    {stmt}\n")
+            if expanded is None:
+                return None
+            out_lines.append(expanded)
+            prev_was_cond = True
+        else:
+            out_lines.append(f"{indent}    {stmt}\n")
+            prev_was_cond = False
+    out_lines.append(f"{indent}}}\n")
+    return "".join(out_lines)
 
 
 def rewrite_code(line, in_multiline_comment, transform):
@@ -288,7 +623,7 @@ def replace_line_arrows(line):
 
 
 C_TYPES = (
-    r"(?:fn|void|char|short|int|long|f32|d64|u8|u16|u32|u64|"
+    r"(?:fn|void|char|utf8|short|int|long|f32|d64|u8|u16|u32|u64|"
     r"||i32|int64_t|bytes|pointer|intptr_t|bool|unsigned|signed|"
     r"unsigned\s+char|unsigned\s+short|unsigned\s+int|unsigned\s+long|"
     r"struct\s+[A-Za-z_]\w*|const\s+[A-Za-z_]\w*|[A-Za-z_]\w*)"
@@ -299,7 +634,7 @@ RE_CAST_NO_SPACE_AFTER = re.compile(rf"\(\s*({C_TYPES}\*+)\)([\w\(])")
 RE_NULL = re.compile(r"\bNULL\b")
 
 # Primitive Spelling Law: `fn` is `void` in return position, and a read-only
-# untyped pointer is `const_any` — `const any` qualifies the pointer, and the
+# untyped pointer is `const_any`, `const any` qualifies the pointer, and the
 # language discards that qualifier on a parameter.
 #
 # The `void` in these patterns is the C keyword the rule hunts for. It is not a
@@ -330,7 +665,7 @@ def is_control_paren(code, at):
     """True when the `(` at `at` belongs to a control keyword, not a declarator."""
     return bool(RE_EMPTY_PARAMS_CONTROL.search(code[:at]))
 
-# `void**` is `any*`, and so is `fn**` — `fn` is `void` through the typedef, so
+# `void**` is `any*`, and so is `fn**`, `fn` is `void` through the typedef, so
 # both spellings name an untyped pointer. The depth lives in the stars.
 RE_VOID_POINTER = re.compile(r"\b(?:void|fn)\s*\*")
 RE_DOT_CHAIN = re.compile(r"\b[A-Za-z_]\w*(?:\.[A-Za-z_]\w*){3,}\b")
@@ -345,6 +680,7 @@ RE_POINTER_CHAIN = re.compile(r"\(\*\(\*[A-Za-z_]\w*\)\.[A-Za-z_]\w*\)\.[A-Za-z_
 # other use is an allocation with no owner, which is what this rule forbids.
 MEMORY_ALLOC_TIERS = (
     "vex/re/",                 # lifetime: the allocator itself
+    "vex/lifetime/",           # lifetime: host substrate
     "vex/vexspoke/",           # core
     "vex/determinant/",        # core
     "vex/graphvex/api/",       # core
@@ -391,11 +727,11 @@ def is_setter_accessor(fn_name, role, field):
     """True when the enclosing function is a ;;SETTER Class_setField setter."""
     if not fn_name:
         return False
+    if role == "SETTER":
+        return True
     m = RE_SETTER_NAME.match(fn_name)
     if not m:
         return False
-    if role == "SETTER":
-        return True
     prop = m.group(1)
     camel = prop[0].lower() + prop[1:]
     return camel == field or prop.lower() == field.lower()
@@ -421,10 +757,33 @@ RELEASE_SUFFIXES = ("_free", "_destroy", "_release", "_freeAll", "_destroyAll",
 # does not have, so they read past JSON views, mapped slices and bounded
 # buffers. CharSequence owns the bounded implementations; no other file calls the
 # libc forms.
-RE_LIBC_STRING = re.compile(r"\b(strcmp|strncmp|strstr|strchr)\s*\(")
+RE_LIBC_STRING = re.compile(r"\b(strcmp|strncmp|strstr|strchr|strcpy|strcat)\s*\(")
+RE_LIBC_PRINT = re.compile(r"\b(printf|fprintf|vprintf|vfprintf|sprintf|vsprintf)\s*\(")
+RE_CHAR_KEYWORD = re.compile(r"\bchar\b")
+RE_READONLY_UTF8_PTR = re.compile(r"\b(?:const\s+utf8|utf8\s+const)\s*\*")
+RE_CHAR_SEQUENCE = re.compile(r"\bCharSequence\b|char_sequence\.h")
+CHAR_KEYWORD_OWNERS = (
+    "lib/lang/primitive.h",
+    "lib/debug/print.h",
+)
+UTF8_SPELLING_OWNERS = (
+    "lib/lang/primitive.h",
+)
+PRINT_OWNERS = (
+    "lib/debug/print.c",
+    "lib/debug/throw.h",
+)
+RE_TYPEDEF_STRUCT = re.compile(r"\btypedef\s+struct\b")
+RE_STRUCT_DECL = re.compile(r"^\s*(?:typedef\s+)?(?:struct|union|enum)\b")
+RE_INTENTIONAL_COMMENT = re.compile(r"\bINTENTIONAL\s*\(")
+RE_CREATE_CONSTRUCTOR = re.compile(r"\b([A-Z]\w*_create[A-Za-z0-9_]*)\s*\(")
+CREATE_ACTION_ALLOWLIST = {
+    "Util_createDirectory",
+    "Window_createPresentSurface",
+}
+RE_STRUCT_LITERAL = re.compile(r"\b[A-Z][A-Za-z0-9_]*\s+[A-Za-z_]\w*\s*=\s*\{\s*\.")
 LIB_STRING_OWNERS = (
-    "vex/vexspoke/primitive/char_sequence.c",
-    "vex/vexspoke/primitive/vex-string.c",
+    "vex/re/primitive/vex-string.c",
 )
 
 
@@ -436,6 +795,7 @@ def is_release_site(name):
 # is what Memory_alloc is, not a caller of it.
 MEMORY_ALLOC_OWNERS = (
     "vex/re/nio/mem.c",
+    "vex/re/nio/pool.c",
     "vex/re/nio/arena.c",
     "vex/re/nio/transient.c",
     "vex/re/struct/",
@@ -446,7 +806,7 @@ MEMORY_ALLOC_OWNERS = (
 
 def is_alloc_owner(rel):
     """True for the RE allocator and its internal substrate/struct containers."""
-    return rel in MEMORY_ALLOC_OWNERS or rel.startswith(MEMORY_ALLOC_OWNERS[3:])
+    return rel in MEMORY_ALLOC_OWNERS or rel.startswith(MEMORY_ALLOC_OWNERS[4:])
 
 
 def is_constructor(name):
@@ -487,7 +847,10 @@ class Linter:
 
     def rel(self, path):
         try:
-            return os.path.relpath(path, self.cwd).replace(os.sep, "/").replace("\\", "/")
+            r = os.path.relpath(path, self.cwd).replace(os.sep, "/").replace("\\", "/")
+            if r.startswith("worktree/"):
+                r = r[len("worktree/"):]
+            return r
         except ValueError:
             return str(path).replace(os.sep, "/").replace("\\", "/")
 
@@ -567,20 +930,64 @@ class Linter:
         function = ""
         function_floor = 0
         pending = ""
+        in_struct = False
+        struct_floor = 0
+        pending_struct = False
         accessor_fn = ""
         accessor_floor = 0
         pending_accessor = ""
         accessor_role = ""
         pending_role = ""
         depth = 0
+        in_macro = False
         for lno, raw_line in enumerate(lines, 1):
             state_before = in_multiline
             code, in_multiline = strip_comments_and_strings(raw_line, in_multiline)
+            is_macro_line = in_macro or raw_line.lstrip().startswith("#")
+            in_macro = is_macro_line and raw_line.rstrip().endswith("\\")
+
+            if function and has_comment_outside_strings(raw_line, state_before):
+                violations.append(self.violation(
+                    "Comment & Documentation Placement Law (In-body comment)",
+                    rel, lno, raw_line,
+                    "No comments inside function bodies; place docs or ;;INTENTION(\"...\") before the function"))
+
+            if in_struct and has_comment_outside_strings(raw_line, state_before):
+                if "}" in code and depth + code.count("{") - code.count("}") <= struct_floor:
+                    before_close = raw_line.split("}", 1)[0]
+                    if has_comment_outside_strings(before_close, state_before):
+                        violations.append(self.violation(
+                            "Comment & Documentation Placement Law (Struct-body comment)",
+                            rel, lno, raw_line,
+                            "No comments inside struct bodies; document fields in /** ... */ above the struct"))
+                else:
+                    violations.append(self.violation(
+                        "Comment & Documentation Placement Law (Struct-body comment)",
+                        rel, lno, raw_line,
+                        "No comments inside struct bodies; document fields in /** ... */ above the struct"))
+
+            if find_line_comment(raw_line, state_before) != -1:
+                violations.append(self.violation(
+                    "Comment & Documentation Placement Law (No // comments)",
+                    rel, lno, raw_line,
+                    "Line comments ('//') are banned; use ;;INTENTION(\"...\") for intent or /** ... */ doc blocks above declarations"))
+
+            if (has_comment_outside_strings(raw_line, state_before)
+                    and RE_INTENTIONAL_COMMENT.search(raw_line)
+                    and not RE_INTENTIONAL_COMMENT.search(code)):
+                violations.append(self.violation(
+                    "Comment & Documentation Placement Law (Use ;;INTENTION)",
+                    rel, lno, raw_line,
+                    "Use compile-time ;;INTENTION(\"...\") above declarations instead of comment-only INTENTIONAL(...)"))
 
             if ";;GETTER" in code:
                 pending_role = "GETTER"
             elif ";;SETTER" in code:
                 pending_role = "SETTER"
+            elif ";;CONSTRUCTOR" in code:
+                pending_role = "CONSTRUCTOR"
+            elif ";;DECONSTRUCT" in code:
+                pending_role = "DECONSTRUCT"
 
             definition = RE_FUNCTION_DEF.match(code)
             if definition and not function and definition.group(1) not in CONTROL_WORDS:
@@ -606,7 +1013,8 @@ class Linter:
                         raw_line,
                         f"Memory_alloc is confined to core roles "
                         f"(found in '{active or 'file scope'}')"))
-                elif not is_final and not is_constructor(active):
+                elif (not is_final and not is_constructor(active)
+                        and active_role != "CONSTRUCTOR"):
                     violations.append(self.violation(
                         "Relational Memory Law (Allocation site)", rel, lno,
                         raw_line,
@@ -615,6 +1023,7 @@ class Linter:
 
             if (RE_MEMORY_FREE.search(code) and not is_test_path(rel)
                     and not is_alloc_owner(rel) and not is_deconstruct
+                    and active_role != "DECONSTRUCT"
                     and not is_release_site(active)):
                 violations.append(self.violation(
                     "Relational Memory Law (Release site)", rel, lno, raw_line,
@@ -622,18 +1031,110 @@ class Linter:
                     f"(found in '{active or 'file scope'}')"))
 
             libc_string = RE_LIBC_STRING.search(code)
-            if (libc_string and not is_test_path(rel)
-                    and rel not in LIB_STRING_OWNERS):
+            if libc_string and rel not in LIB_STRING_OWNERS:
                 violations.append(self.violation(
                     "String Law (libc string call)", rel, lno, raw_line,
-                    f"'{libc_string.group(1)}' is unbounded; use CharSequence_compare, "
-                    f"CharSequence_find or CharSequence_findChar"))
+                    f"'{libc_string.group(1)}' is unbounded; use string_compare, "
+                    f"string_equals, string_indexOf, or string_findChar"))
+
+            libc_print = RE_LIBC_PRINT.search(code)
+            if libc_print and rel not in PRINT_OWNERS:
+                violations.append(self.violation(
+                    "Console Law (libc print call)", rel, lno, raw_line,
+                    f"'{libc_print.group(1)}' is banned; use print(...), fprint(stderr, ...), "
+                    f"Print_concatArgs, or snprintf"))
+
+            if RE_CHAR_KEYWORD.search(code) and rel not in CHAR_KEYWORD_OWNERS:
+                violations.append(self.violation(
+                    "String Law (char keyword)", rel, lno, raw_line,
+                    "'char' is banned outside lib/lang/primitive.h; use 'utf8', 'string', 'variable', or 'varchar'"))
+
+            if rel not in UTF8_SPELLING_OWNERS and RE_READONLY_UTF8_PTR.search(code):
+                violations.append(self.violation(
+                    "String Law (read-only text spelling)", rel, lno, raw_line,
+                    "Read-only text is spelled 'string', never 'const utf8 *'"))
+
+            if RE_CHAR_SEQUENCE.search(code) or "char_sequence.h" in raw_line:
+                violations.append(self.violation(
+                    "String Law (no CharSequence)", rel, lno, raw_line,
+                    "CharSequence is removed; use string (string_*), variable, or varchar"))
+
+            comment_text = extract_comments_outside_strings(raw_line, state_before)
+            if comment_text:
+                if "->" in comment_text:
+                    violations.append(self.violation(
+                        "Comment & Documentation Placement Law (Arrow in comment)",
+                        rel, lno, raw_line,
+                        "Never use '->' in comments or docstrings; use 'to' or 'owns'/'borrows' with cardinality"))
+                if RE_NULL.search(comment_text):
+                    violations.append(self.violation(
+                        "Primitive Spelling Law (NULL in comment)",
+                        rel, lno, raw_line,
+                        "'NULL' in comments/docstrings is not C23; use 'nullptr'"))
 
             if lno <= 150:
                 if ";;OVERVIEW" in raw_line:
                     has_overview = True
                 if ";;DEFINITION" in raw_line:
                     has_definition = True
+
+            if (path.endswith((".c", ".m")) and not is_test_path(rel)
+                    and raw_line.strip() in (";;DEFINITION", ";;OVERVIEW")):
+                next_nonblank = ""
+                for probe in lines[lno:]:
+                    if probe.strip():
+                        next_nonblank = probe.strip()
+                        break
+                if not next_nonblank.startswith("/*"):
+                    violations.append(self.violation(
+                        "Living Documentation Law (Empty marker)", rel, lno,
+                        raw_line,
+                        f"Populate '{raw_line.strip()}' with a /** ... */ doc block reflecting this file/struct"))
+
+            if has_non_ascii_dash_outside_strings(raw_line):
+                violations.append(self.violation(
+                    "No Non-ASCII Dash Law", rel, lno, raw_line,
+                    "Em-dash/en-dash is forbidden; use '--'", fixable=True))
+                if fix and self.fix_enabled("No Non-ASCII Dash Law"):
+                    fixed = replace_non_ascii_dashes_outside_strings(raw_line)
+                    if fixed != raw_line:
+                        raw_line, modified = fixed, True
+
+            if not is_macro_line:
+                if is_one_liner_function(code, depth):
+                    expanded_fn = expand_one_liner_function(raw_line)
+                    violations.append(self.violation(
+                        "Semantic Consistency Law (One-liner function)", rel, lno,
+                        raw_line,
+                        "Never write one-liner function bodies (including getters and setters); expand across multiple lines",
+                        fixable=expanded_fn is not None))
+                    if fix and self.fix_enabled("Semantic Consistency Law (One-liner function)") and expanded_fn is not None:
+                        raw_line, modified = expanded_fn, True
+                elif is_one_liner_conditional(code, depth):
+                    expanded_cond = expand_one_liner_conditional(raw_line)
+                    violations.append(self.violation(
+                        "Semantic Consistency Law (One-liner conditional)", rel, lno,
+                        raw_line,
+                        "Single-statement conditionals are still conditionals; put the body on the next indented line",
+                        fixable=expanded_cond is not None))
+                    if fix and self.fix_enabled("Semantic Consistency Law (One-liner conditional)") and expanded_cond is not None:
+                        raw_line, modified = expanded_cond, True
+                if path.endswith((".c", ".m", ".mm")) and RE_TYPEDEF_STRUCT.search(code):
+                    violations.append(self.violation(
+                        "Header Ownership Law (typedef struct in source)", rel, lno,
+                        raw_line,
+                        "Place 'typedef struct' definitions in headers (dir/dir.h), never in .c/.m source files"))
+                m_create = RE_CREATE_CONSTRUCTOR.search(code)
+                if m_create and m_create.group(1) not in CREATE_ACTION_ALLOWLIST:
+                    violations.append(self.violation(
+                        "Constructor Law (_create constructor)", rel, lno,
+                        raw_line,
+                        f"Public constructors use Class(...) overload macros or clean named constructors, not '{m_create.group(1)}(...)'"))
+                if RE_STRUCT_LITERAL.search(code):
+                    violations.append(self.violation(
+                        "Constructor Law (Struct-literal construction)", rel, lno,
+                        raw_line,
+                        "Never construct objects with 'Class var = { .field = ... }'; use Class(...), Class_add(...), or Class_zero"))
 
             layer = self.check_layer_inversion(rel, raw_line, lno)
             if layer:
@@ -715,10 +1216,10 @@ class Linter:
                     raw_line, modified = fixed_line, True
 
             # Not auto-fixed on purpose: `void *` becomes `any`, so `void **`
-            # becomes `any *` — a rewrite that consumes a star. Replacing the
+            # becomes `any *`, a rewrite that consumes a star. Replacing the
             # token instead would turn `void**` into `any**` and silently add a
             # level of indirection.
-            if RE_VOID_POINTER.search(code):
+            if RE_VOID_POINTER.search(code) and rel != VOID_ALIAS_OWNER:
                 violations.append(self.violation(
                     "Primitive Spelling Law (void pointer)", rel, lno, raw_line,
                     "'void*' and 'fn*' are spelled 'any', and 'void**' is 'any*': the depth lives in the stars"))
@@ -749,6 +1250,25 @@ class Linter:
 
             opens = code.count("{")
             closes = code.count("}")
+            if (not function and not in_struct and not is_macro_line
+                    and RE_STRUCT_DECL.match(code) and definition is None):
+                before_brace = code.split("{", 1)[0]
+                if ";" not in before_brace:
+                    pending_struct = True
+            if not in_struct and pending_struct and opens > 0:
+                in_struct = True
+                struct_floor = depth
+                pending_struct = False
+                brace_idx = raw_line.find("{")
+                if brace_idx != -1:
+                    inner_slice = raw_line[brace_idx + 1:]
+                    if depth + opens - closes <= struct_floor and "}" in inner_slice:
+                        inner_slice = inner_slice.rsplit("}", 1)[0]
+                    if has_comment_outside_strings(inner_slice, state_before):
+                        violations.append(self.violation(
+                            "Comment & Documentation Placement Law (Struct-body comment)",
+                            rel, lno, raw_line,
+                            "No comments inside struct bodies; document fields in /** ... */ above the struct"))
             if not function and pending and opens > 0:
                 function = pending
                 function_floor = depth
@@ -762,10 +1282,15 @@ class Linter:
             depth += opens - closes
             if function and depth <= function_floor:
                 function = ""
+            if in_struct and depth <= struct_floor:
+                in_struct = False
+            if pending_struct and ";" in code and opens == 0:
+                pending_struct = False
             if accessor_fn and depth <= accessor_floor:
                 accessor_fn = ""
                 accessor_role = ""
             if (";" in code and ";;GETTER" not in code and ";;SETTER" not in code
+                    and ";;CONSTRUCTOR" not in code and ";;DECONSTRUCT" not in code
                     and not accessor_fn and opens == 0):
                 pending_accessor = ""
                 pending_role = ""
@@ -875,6 +1400,12 @@ class Linter:
         for root_path in self.root_paths:
             if not os.path.isabs(root_path):
                 root_path = os.path.join(self.cwd, root_path)
+            if os.path.isfile(root_path):
+                fname = os.path.basename(root_path)
+                if fname not in EXCLUDE_FILES and fname.endswith(SOURCE_SUFFIXES):
+                    self.files_scanned += 1
+                    violations.extend(self.scan_file(root_path, fix=fix, dry_run=dry_run))
+                continue
             if not os.path.isdir(root_path):
                 continue
             for dirpath, dirnames, filenames in os.walk(root_path):

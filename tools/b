@@ -1,5 +1,5 @@
 #!/bin/sh
-# tools/b — Vexgraph entry point: the workspace b bootstrap.
+# tools/b, Vexgraph entry point: the workspace b bootstrap.
 #
 # This workspace uses b (vex/b) as its only build runner. CMake is IDE metadata
 # only (colors, inlay hints, debug symbols); it creates no runnables.
@@ -13,7 +13,7 @@
 #   b run <file> [args...]         build or interpret one file
 #
 # b.sh owns the bootstrap: it rebuilds b when its own sources are newer, then
-# execs the binary from $B_HOME. Preserve the caller's directory — a unit build
+# execs the binary from $B_HOME. Preserve the caller's directory, a unit build
 # resolves its manifest against the working directory.
 set -eu
 

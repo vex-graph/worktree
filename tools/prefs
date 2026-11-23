@@ -32,6 +32,8 @@ Every call reads the files fresh; nothing is cached, indexed or generated.
 Numbers are slice addresses inside their own file, never law identity.
 """
 
+from __future__ import annotations
+
 import re
 import subprocess
 import sys
@@ -80,7 +82,6 @@ def published(root: Path) -> list[tuple[str, Path]]:
     return [
         ("_introduction.md", working / "_introduction.md"),
         ("gist.md", working / "gist.md"),
-        ("overview-template.c", working / "overview-template.c"),
         ("main-template.c", working / "main-template.c"),
         ("preferences-full-documentation.md", full_doc(root)),
     ]
@@ -122,7 +123,7 @@ def workspace_root() -> Path:
 
     Resolution order: an ancestor-or-self of the cwd owning `tools/prefs` (the
     normal case, any cwd inside the worktree); then a child of the
-    constitution root owning `tools/prefs` (the hub cwd — the worktree sits
+    constitution root owning `tools/prefs` (the hub cwd, the worktree sits
     one level below the hub); then the constitution root itself (a fixture
     tree with no tools, where the constitution root is the whole workspace).
     """
@@ -398,7 +399,7 @@ def repo_registry(root: Path) -> list[str]:
             if line.startswith("# "):
                 title = line[2:].strip()
                 break
-        registry.append(f"- {path.relative_to(root)} — {title}" if title else f"- {path.relative_to(root)}")
+        registry.append(f"- {path.relative_to(root)}, {title}" if title else f"- {path.relative_to(root)}")
     return registry
 
 
@@ -413,29 +414,27 @@ def prompt_text(root: Path) -> str:
         "block carries the whole compressed constitution plus an index of the proof "
         "lawbook and of every repository lawbook; it does not carry their bodies.\n\n"
         "Read before acting:\n\n"
-        "- the compressed constitution below is the universal law — cite it by Title;\n"
+        "- the compressed constitution below is the universal law, cite it by Title;\n"
         "- before work in a repository, read its complete lawbook: "
         "`./tools/prefs repo <name>`;\n"
         "- before writing proof, read the owning test law: `./tools/prefs test \"<law>\"`;\n"
-        "- never read `/PREFERENCES.md` whole — slice it with `./tools/prefs law <n> --full`.\n\n"
+        "- never read `/PREFERENCES.md` whole, slice it with `./tools/prefs law <n> --full`.\n\n"
         "Laws are cited by Title, never by number; numbers are slice addresses inside "
         "one file only.",
         "## Universal constitution (compressed)\n\n" + compressed(root).read_text(encoding="utf-8").rstrip("\n"),
-        f"## Proof lawbook index — `{test_rel}`\n\n"
+        f"## Proof lawbook index, `{test_rel}`\n\n"
         "Read the owning law before writing a test: `./tools/prefs test \"<law>\"`.\n\n"
         + "\n".join(("  " if level == 3 else "") + "- " + title for _, level, title in test_headings),
         "## Repository lawbook index\n\n"
         "Read the complete owning lawbook before work in that repository: "
         "`./tools/prefs repo <name>`. Each file's own body stays on disk.\n\n"
         + "\n".join(repo_registry(root)),
-        "## Canonical templates — `metadata/gists/preferences/`\n\n"
+        "## Canonical templates, `metadata/gists/preferences/`\n\n"
         "Read the matching template before authoring or restructuring a file:\n\n"
-        "- `metadata/gists/preferences/template.c` — one class per `.c` file shape (`;;DEFINITION`, `;;OVERVIEW`, fixed section order, inline `#if defined(VEX_PLATFORM_*)`)\n"
-        "- `metadata/gists/preferences/main-template.c` — application entry (`create<Object>()` helpers, wire -> start -> stop -> reverse free -> `return 0`)\n"
-        "- `metadata/gists/preferences/overview-template.c` — self-contained `.c` `;;DEFINITION` + `;;OVERVIEW` blueprint\n"
-        "- `metadata/gists/preferences/interactable-app-template.c` — `app`-role interactable/superapp template (`AppState`, `create<Widget>()`, Hotcwap airlock)\n"
-        "- `metadata/gists/preferences/interactables-preferences.md` — `app`-role exclusive application laws\n"
-        "- `metadata/gists/preferences/repo-preferences-template.md` — `<repo>-preferences.md` lawbook skeleton",
+        "- `metadata/gists/preferences/main-template.c`, application entry (`create<Object>()` helpers, wire, start, stop, reverse free, `return 0`)\n"
+        "- `metadata/gists/preferences/interactable-app-template.c`, `app`-role interactable/superapp template (`AppState`, `create<Widget>()`, Hotcwap airlock)\n"
+        "- `metadata/gists/preferences/interactables-preferences.md`, `app`-role exclusive application laws\n"
+        "- `metadata/gists/preferences/repo-preferences-template.md`, `<repo>-preferences.md` lawbook skeleton",
     ]
     return "\n\n".join(sections)
 

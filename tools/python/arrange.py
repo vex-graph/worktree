@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/arrange.py — structural layout for the Semantic Consistency Law (Control flow).
+tools/arrange.py, structural layout for the Semantic Consistency Law (Control flow).
 
 The linter checks spelling and reference form; this tool checks the shape of
 control flow and the separation of statements:
@@ -14,11 +14,9 @@ control flow and the separation of statements:
 
 Usage:
 
-  python3 tools/arrange.py                      # check, report violations
-  python3 tools/arrange.py --diff               # show the proposed rewrite
-  python3 tools/arrange.py --write              # apply the mechanical rewrite
-  python3 tools/arrange.py --baseline .github/arrange-baseline.json
-  python3 tools/arrange.py --write-baseline .github/arrange-baseline.json
+  python3 tools/python/arrange.py               # check, report violations
+  python3 tools/python/arrange.py --diff        # show the proposed rewrite
+  python3 tools/python/arrange.py --write       # apply the mechanical rewrite
 
 The rewrite is mechanical and conservative: it never reindents a body, never
 touches a braced `if`/`else` chain whose closing brace carries `else`, and never
@@ -131,6 +129,7 @@ def split_control(code):
         if char == "(":
             depth += 1
         elif char == ")":
+
             depth -= 1
             if depth == 0:
                 return keyword, index + 1

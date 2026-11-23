@@ -1,0 +1,52 @@
+#!/bin/sh
+# tools/difference, Vexgraph realtime TUI / scrollable diff watcher.
+set -eu
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+root=$(CDPATH= cd -- "$here/.." && pwd)
+out_dir="$root/vex/difference/.build"
+bin="$out_dir/difference"
+
+srcs="
+$root/vex/difference/main.c
+$root/vex/difference/diff_engine.c
+$root/vex/difference/difference_printer.c
+$root/vex/difference/difference_tui.c
+$root/vex/difference/snapshot_store.c
+$root/vex/determinant/ui/panel/terminal_diff_panel.c
+$root/vex/determinant/ui/surface/terminal_canvas.c
+$root/vex/determinant/ui/surface/terminal_surface.c
+$root/vex/determinant/ui/compositor/terminal_compositor.c
+$root/vex/determinant/events/terminal_input.c
+$root/vex/re/io/file/file.c
+$root/vex/re/io/file/file_event.c
+$root/vex/re/nio/mem.c
+$root/vex/re/nio/pool.c
+$root/vex/re/nio/arena.c
+$root/vex/re/nio/transient.c
+$root/vex/re/atomic/spin_lock.c
+"
+
+need_build=0
+if [ ! -x "$bin" ]; then
+    need_build=1
+else
+    for s in $srcs; do
+        if [ "$s" -nt "$bin" ]; then
+            need_build=1
+            break
+        fi
+    done
+fi
+
+if [ "$need_build" -eq 1 ]; then
+    mkdir -p "$out_dir"
+    # shellcheck disable=SC2086
+    clang -std=gnu23 -O2 -Wall -Wextra -Werror \
+        -I"$root/lib" -I"$root/lib/lang" \
+        -I"$root/vex" -I"$root/vex/re" -I"$root/vex/determinant" -I"$root/vex/difference" \
+        -framework CoreServices \
+        -o "$bin" $srcs
+fi
+
+exec "$bin" "$@"

@@ -1,28 +1,22 @@
 #!/usr/bin/env python3
 """
-tools/readiness.py — per-repo readiness scoreboard for the vexgraph worktree.
+tools/readiness.py, per-repo readiness scoreboard for the vexgraph worktree.
 
 Answers "how many parts are good to go?" without inventing a percentage:
 
   - production source files per repo (git-tracked, tests excluded)
-  - executable test units per repo, attributed to the subsystem they test
-  - executed ledger evidence: green / stale / untested, per subsystem
+  - test files per repo under test/ or tests/ (automated + manual)
   - current lint and layout debt per repo, from the same rules CI gates on
   - declared platform support vs declared proof, from tools/platforms.json
 
-Statuses stay distinct: a test unit is `green` only when its recorded hash still
-matches, `stale` when the file changed, and `untested` otherwise. A platform is
-`proven` only when the owning repo's own documentation says so; observed CI
-results are reported separately and never overwrite the claim.
-
 The scoreboard composes existing owners instead of rebuilding them: it reads
-`tools/test_checklist.py` for the inventory, `tools/linter.py` for violations,
-and the ledger for executed evidence. It never compiles a shadow build.
+`tools/python/linter.py` for violations and `tools/python/arrange.py` for
+layout findings. It never compiles a shadow build unless `--execute` is passed.
 
-    python3 tools/readiness.py                  # text table
-    python3 tools/readiness.py --markdown       # GitHub step-summary table
-    python3 tools/readiness.py --json           # machine-readable
-    python3 tools/readiness.py --execute        # also run ./tools/b build|test
+    python3 tools/python/readiness.py                  # text table
+    python3 tools/python/readiness.py --markdown       # GitHub step-summary table
+    python3 tools/python/readiness.py --json           # machine-readable
+    python3 tools/python/readiness.py --execute        # also run ./tools/b build|test
 """
 
 import argparse
@@ -62,9 +56,16 @@ def load_module(name, path):
 
 
 _tools_py = Path(__file__).resolve().parent
-CHECKLIST = load_module("test_checklist", _tools_py / "test_checklist.py" if (_tools_py / "test_checklist.py").is_file() else ROOT / "tools/test_checklist.py")
 LINTER = load_module("linter", _tools_py / "linter.py" if (_tools_py / "linter.py").is_file() else ROOT / "tools/linter.py")
 ARRANGE = load_module("arrange", _tools_py / "arrange.py" if (_tools_py / "arrange.py").is_file() else ROOT / "tools/arrange.py")
+
+
+def is_executable_test(name):
+    p = Path(name)
+    stem = p.stem
+    if p.suffix in {".c", ".m", ".mm", ".py"} and stem.endswith("_test"):
+        return True
+    return False
 
 
 def tests_checkout(root):
@@ -154,55 +155,17 @@ def load_claims(root):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def ledger_counts(root, key, claims_by_subsystem):
-    """Executed evidence for one owner: green, stale, untested, total."""
-    try:
-        records = CHECKLIST.load(CHECKLIST.report_path(root))
-    except (OSError, ValueError):
-        return {"green": 0, "stale": 0, "untested": 0, "total": 0, "last": None}
-    counts = Counter()
-    last = None
-    for path, record in records.items():
-        if owner_of_path(path, claims_by_subsystem) != key:
+def test_files_in_repo(repo):
+    """Count automated and manual test files inside one repository."""
+    count = 0
+    for name in git_files(repo):
+        path = repo / name
+        if not path.is_file():
             continue
-        status, checked, sha = record[0], record[1], record[2]
-        counts["total"] += 1
-        if str(checked).isdigit():
-            last = max(int(checked), last or 0)
-        if status == "✅" and (root / path).is_file() and \
-                CHECKLIST.digest(root / path) == sha:
-            counts["green"] += 1
-        elif status == "✅":
-            counts["stale"] += 1
-        else:
-            counts["untested"] += 1
-    return {
-        "green": counts["green"],
-        "stale": counts["stale"],
-        "untested": counts["untested"],
-        "total": counts["total"],
-        "last": last,
-    }
-
-
-def test_units(root, claims_by_subsystem):
-    """Executable test units per owner, from the shared tests checkout."""
-    counts = Counter()
-    for name in git_files(tests_checkout(root)):
-        if not CHECKLIST.is_executable_test(name):
-            continue
-        parts = Path(name).parts
-        subsystem = parts[0] if len(parts) > 1 else ""
-        if subsystem == "tools":
-            counts[WORKTREE] += 1
-        else:
-            counts[claims_by_subsystem.get(subsystem, "tests")] += 1
-    lib = root / "lib"
-    if (lib / ".git").exists():
-        for name in git_files(lib):
-            if CHECKLIST.is_executable_test(name):
-                counts["lib"] += 1
-    return counts
+        parts = set(Path(name).parts)
+        if ({"test", "tests"} & parts) and is_executable_test(name):
+            count += 1
+    return count
 
 
 def lint_by_repo(root, claims_by_subsystem):
@@ -249,7 +212,6 @@ def build_report(root, execute=False, timeout=1800):
         if claim.get("subsystem")
     }
 
-    units = test_units(root, claims_by_subsystem)
     lint_counts, lint_rules, files_scanned = lint_by_repo(
         root, claims_by_subsystem)
     layout_counts, layout_total = layout_by_repo(root, claims_by_subsystem)
@@ -258,7 +220,6 @@ def build_report(root, execute=False, timeout=1800):
     for repo in repo_dirs(root):
         key = repo_key(root, repo)
         claim = declared.get(key, {})
-        ledger = ledger_counts(root, key, claims_by_subsystem)
         if key == "tests":
             sources = 0
         else:
@@ -267,12 +228,7 @@ def build_report(root, execute=False, timeout=1800):
             "repo": key,
             "role": claim.get("role", "?"),
             "sources": sources,
-            "test_units": units.get(key, 0),
-            "green": ledger["green"],
-            "stale": ledger["stale"],
-            "untested": ledger["untested"],
-            "ledger_total": ledger["total"],
-            "last_checked": ledger["last"],
+            "test_files": test_files_in_repo(repo),
             "lint": lint_counts.get(key, 0),
             "layout": layout_counts.get(key, 0),
             "support": claim.get("support", []),
@@ -288,11 +244,7 @@ def build_report(root, execute=False, timeout=1800):
         "lint_total": sum(lint_counts.values()),
         "lint_by_rule": dict(lint_rules.most_common()),
         "layout_total": layout_total,
-        "test_units": sum(row["test_units"] for row in rows),
-        "green": sum(row["green"] for row in rows),
-        "stale": sum(row["stale"] for row in rows),
-        "untested": sum(row["untested"] for row in rows),
-        "repos_with_green": sum(1 for row in rows if row["green"]),
+        "test_files": sum(row["test_files"] for row in rows),
         "proven": {platform: sum(1 for row in rows if platform in row["proven"])
                    for platform in platforms},
         "supported": {platform: sum(1 for row in rows if platform in row["support"])
@@ -311,21 +263,16 @@ def text_report(report):
     summary = report["summary"]
     lines = ["Vexgraph readiness", "",
              f"{'repo':44s} {'role':8s} {'src':>5s} {'tests':>7s} "
-             f"{'ledger':>9s} {'lint':>6s} {'layout':>7s}  proven"]
+             f"{'lint':>6s} {'layout':>7s}  proven"]
     for row in report["rows"]:
-        ledger = f"{row['green']}/{row['ledger_total']}"
-        if row["stale"]:
-            ledger += f"!{row['stale']}"
         proven = ",".join(row["proven"]) or "-"
         lines.append(f"{row['repo']:44s} {row['role']:8s} {row['sources']:5d} "
-                     f"{row['test_units']:7d} {ledger:>9s} {row['lint']:6d} "
+                     f"{row['test_files']:7d} {row['lint']:6d} "
                      f"{row['layout']:7d}  {proven}")
     lines.append("")
     lines.append(
         f"{summary['repos']} repos | {summary['production_files']} production files | "
-        f"{summary['test_units']} test units | "
-        f"{summary['green']} green, {summary['stale']} stale, "
-        f"{summary['untested']} untested | lint {summary['lint_total']} | "
+        f"{summary['test_files']} test files | lint {summary['lint_total']} | "
         f"layout {summary['layout_total']}")
     proven = ", ".join(f"{k} {v}/{summary['repos']}"
                        for k, v in summary["proven"].items())
@@ -345,20 +292,18 @@ def markdown_report(report):
         "",
         f"**{summary['repos']} repos** | "
         f"**{summary['production_files']}** production files | "
-        f"**{summary['green']}/{summary['test_units']}** test units green "
-        f"({summary['stale']} stale, {summary['untested']} untested) | "
+        f"**{summary['test_files']}** test files | "
         f"**{summary['lint_total']}** lint violations | "
         f"**{summary['layout_total']}** layout findings",
         "",
-        "| Repo | Role | Sources | Test units | Green | Stale | Untested | Lint | Layout | Proven |",
-        "| :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |",
+        "| Repo | Role | Sources | Tests | Lint | Layout | Proven |",
+        "| :--- | :---: | ---: | ---: | ---: | ---: | :--- |",
     ]
     for row in report["rows"]:
         proven = ", ".join(row["proven"]) or "none"
         lines.append(
             f"| `{row['repo']}` | {row['role']} | {row['sources']} | "
-            f"{row['test_units']} | {row['green']} | {row['stale']} | "
-            f"{row['untested']} | {row['lint']} | {row['layout']} | {proven} |")
+            f"{row['test_files']} | {row['lint']} | {row['layout']} | {proven} |")
     proven = ", ".join(f"{k} {v}/{summary['repos']}"
                        for k, v in summary["proven"].items())
     lines += ["", f"Declared proof: {proven}",

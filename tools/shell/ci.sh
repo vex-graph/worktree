@@ -1,5 +1,5 @@
 #!/bin/sh
-# tools/shell/ci.sh — run the CI gate locally, before a push spends a runner.
+# tools/shell/ci.sh, run the CI gate locally, before a push spends a runner.
 #
 # Mirrors the `audit` job of .github/workflows/ci.yml step for step, plus a
 # workflow-reference check that resolves moved paths and retired runner labels
@@ -42,16 +42,12 @@ secret_scan() {
 }
 
 echo "Local CI gate"
-step "workflow references"  "$python" -B tools/python/workflow_refs.py check
-step "declared checkouts"   "$python" -B tools/python/ci_repos.py check --require-all
-step "preferences integrity" ./tools/prefs check
-step "checklist ledger"     "$python" -B tools/python/test_checklist.py check
-step "allocation gate"      "$python" -B tools/python/alloc_gate.py check
-step "allocation sites"     "$python" -B tools/python/linter.py --rule "Allocation site" --baseline tools/allocation-sites-baseline.json --no-color
-step "release sites"        "$python" -B tools/python/linter.py --rule "Release site" --baseline tools/release-sites-baseline.json --no-color
-step "string sites"         "$python" -B tools/python/linter.py --rule "String Law" --baseline tools/string-sites-baseline.json --no-color
-step "field accessors"      "$python" -B tools/python/linter.py --rule "Field accessor" --baseline tools/field-accessors-baseline.json --no-color
-step "secret scan"          secret_scan
+step "workflow references"         "$python" -B tools/python/workflow_refs.py check
+step "declared checkouts"          "$python" -B tools/python/ci_repos.py check --require-all
+step "preferences integrity"       ./tools/prefs check
+step "allocation gate"             "$python" -B tools/python/alloc_gate.py check
+step "style & architecture linter" "$python" -B tools/python/linter.py --no-color lib vex tools
+step "secret scan"                 secret_scan
 
 # CI tests `origin`, never this working tree. A green local gate on commits that
 # were never pushed is the exact red run this script exists to prevent, so the
@@ -71,7 +67,7 @@ done
 
 if [ -n "$ahead_report" ]; then
     echo
-    echo "  Publish gap — CI has not seen these commits:$ahead_report"
+    echo "  Publish gap, CI has not seen these commits:$ahead_report"
     echo "  Push nested repositories before the root; the root CI clones them."
 fi
 

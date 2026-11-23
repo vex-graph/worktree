@@ -1,10 +1,10 @@
 #!/bin/sh
-# tools/shell/test.sh — run owner-test units through b.
+# tools/shell/test.sh, run owner-test units through b.
 #
 # A test is a directory carrying a b.assembly.json under vex/<repo>/test/ or
 # lib/test/.
 # b owns exactly one unit: `b run` inside that directory builds it and executes
-# it. This script owns the policy b deliberately refuses to hold — which units
+# it. This script owns the policy b deliberately refuses to hold, which units
 # exist, which ones a filter selects, and how a run is reported.
 #
 # A unit's exit status means:

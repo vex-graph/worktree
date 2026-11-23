@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tools/agents.sh — the agent bus.
+# tools/agents.sh, the agent bus.
 #
 # Talk to sibling agent sessions in this workspace over the OpenCode session
 # API. One tiny tool, no daemon, no state beyond the API itself:

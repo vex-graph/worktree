@@ -1,5 +1,5 @@
 #!/bin/sh
-# code.sh — every C, Objective-C, header and Rust source concatenated into one
+# code.sh, every C, Objective-C, header and Rust source concatenated into one
 # file, with a header per file and a count at the end.
 #
 # The point is a single document you can read, search, or measure without

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/fix — apply the correctors, and only the rules that have one.
+"""tools/fix, apply the correctors, and only the rules that have one.
 
 Scanning and correcting are different acts:
 
@@ -126,7 +126,7 @@ def main(argv: list[str]) -> int:
         if not results:
             print("no correctors selected")
         elif not args.write:
-            print("dry run — pass --write to apply")
+            print("dry run, pass --write to apply")
 
     if args.check and pending:
         return 1

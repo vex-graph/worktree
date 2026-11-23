@@ -1,21 +1,19 @@
 #!/usr/bin/env bash
-# tools/shell/clone-ecosystem.sh — reproduce the whole three-level workspace.
+# tools/shell/clone-ecosystem.sh, reproduce the whole three-level workspace.
 #
 #   clone-ecosystem.sh <destination>              dry run: print every step
 #   clone-ecosystem.sh <destination> --execute    do it
 #
 # From public sources only (GitHub and Gists), it builds:
 #
-#   <destination>/                      level 1 — the personal hub
+#   <destination>/                      level 1, the personal hub
 #     metadata/gists/preferences/       the published constitution (Gist)
-#     metadata/gists/test-checklist.md  the evidence ledger (Gist)
 #     metadata/gists/readiness/         the readiness matrix (Gist)
 #     metadata/gists/cookbook/          the function cookbook (Gist)
-#     metadata/gists/BLOCKERS.md        blockers and deferred decisions (Gist)
 #     metadata/vex-graph/               the profile/meta checkout
-#     worktree/                         level 2 — the workspace repository
+#     worktree/                         level 2, the workspace repository
 #       tools/                          the tools that run the whole thing
-#       vex/<repo>/ ...                 level 3 — every manifest-declared
+#       vex/<repo>/ ...                 level 3, every manifest-declared
 #                                       repository, cloned flat from
 #                                       tools/platforms.json
 #
@@ -23,7 +21,7 @@
 # identities (org/repo), so each key lands at vex/<basename>. Deliberately
 # not reproduced (per-person by design): harness configuration (.claude,
 # .opencode, .idea), the agent bus, _notes. Uncommitted local material in an
-# existing checkout is never imported — this builds the public shape only.
+# existing checkout is never imported, this builds the public shape only.
 set -eu
 
 here="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
@@ -33,9 +31,7 @@ manifest="$root/tools/platforms.json"
 WORKTREE_REMOTE="https://github.com/vex-graph/worktree.git"
 PROFILE_REMOTE="https://github.com/vexgraph-dev/vexgraph-dev.git"
 GIST_PREFS="4132a6c45cb6d3797c3e8eff2e94035a"
-GIST_CHECKLIST="26f556f1a3a57b09d5c991d5ef9ef5ab"
 GIST_READINESS="6943f92acb931b25dad1073c46da6ce7"
-GIST_BLOCKERS="e921fa188eebbd0c68c4e59646109887"
 GIST_COOKBOOK="0ade3bf94f5073607f5f7e7d459346bf"
 
 dest="${1:-}"
@@ -82,45 +78,36 @@ gist_execute() {  # gist_execute <id> <placement>
             mkdir -p "$dest/metadata/gists"
             mv "$tmp"/gist/$name "$dest/metadata/gists/$name"
             ;;
-        rename:BLOCKERS.md)
-            mkdir -p "$dest/metadata/gists"
-            mv "$tmp"/gist/blockers.md "$dest/metadata/gists/BLOCKERS.md"
-            mv "$tmp"/gist/personal-agent-blockers.md "$dest/metadata/gists/"
-            ;;
     esac
     rm -rf "$tmp"
 }
 
-# Level 2 — the workspace repository itself.
+# Level 2, the workspace repository itself.
 clone "$WORKTREE_REMOTE" "$dest/worktree"
 
-# Level 3 — every manifest-declared repository, flat under vex/.
+# Level 3, every manifest-declared repository, flat under vex/.
 jq -r '.repos | to_entries[] | select(.key != "(worktree)") | [.key, .value.remote] | @tsv' "$manifest" |
 while IFS=$'\t' read -r key remote; do
     name="${key##*/}"
     clone "$remote" "$dest/worktree/vex/$name"
 done
 
-# Level 1 — the hub's published material.
+# Level 1, the hub's published material.
 if [ "$mode" = "--execute" ]; then
     gist_execute "$GIST_PREFS" "dir:preferences"
-    gist_execute "$GIST_CHECKLIST" "file:test-checklist.md"
     gist_execute "$GIST_READINESS" "dir:readiness"
-    gist_execute "$GIST_BLOCKERS" "rename:BLOCKERS.md"
     gist_execute "$GIST_COOKBOOK" "dir:cookbook"
     clone "$PROFILE_REMOTE" "$dest/metadata/vex-graph"
 else
     gist "$GIST_PREFS" "constitution -> metadata/gists/preferences/"
-    gist "$GIST_CHECKLIST" "evidence ledger -> metadata/gists/test-checklist.md"
     gist "$GIST_READINESS" "readiness matrix -> metadata/gists/readiness/"
-    gist "$GIST_BLOCKERS" "blockers -> metadata/gists/BLOCKERS.md"
     gist "$GIST_COOKBOOK" "cookbook -> metadata/gists/cookbook/"
     clone "$PROFILE_REMOTE" "$dest/metadata/vex-graph"
 fi
 
 echo
 echo "clone-ecosystem: shape at $dest:"
-echo "  metadata/gists/   published constitution, ledger, readiness, cookbook, blockers"
+echo "  metadata/gists/   published constitution, readiness, cookbook"
 echo "  metadata/vex-graph/  profile/meta checkout"
 echo "  worktree/         the workspace repository (level 2)"
 echo "  worktree/vex/     every manifest-declared repository (level 3)"

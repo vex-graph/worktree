@@ -1,5 +1,5 @@
 #!/bin/sh
-# tools/shell/run.sh — build ONE unit through b, then launch it as a real .app
+# tools/shell/run.sh, build ONE unit through b, then launch it as a real .app
 # so macOS lets it activate its window (a shell-launched binary is denied focus).
 #
 # A unit is a directory carrying a b.assembly.json. b builds it into
