@@ -1,61 +1,64 @@
 cmake_minimum_required(VERSION 3.24)
 
 # ============================================================================
-# IDE ADAPTER ONLY — self-sufficient, no b, no b.assembly.json.
+# VEXGRAPH WORKSPACE CMAKE, Per-repo libraries + runnable main() executables
 # ============================================================================
-# b owns builds. This adapter owns everything the IDE needs that b does not:
-# colours, symbol resolution, inlay hints, debug info, compile commands.
+# Owns IDE/LSP indexing (compile_commands.json, symbols, inlay hints) AND
+# builds real runnable executables for every C/ObjC file that defines main().
 #
-# This file lives at the repository root, beside `vex/` and `lib/`, so the CMake
-# workspace IS the source tree it indexes. The generated build directory is
-# deliberately outside that tree: .idea/cmake-build-debug, set by the CLion
-# profile (GENERATION_DIR). Nothing below the repository root is written by
-# CMake.
-#
-# Repositories, include roots and sources are derived from the filesystem,
-# never declared here, so a new checkout under vex/ is indexed after a CMake
-# reload with no other edit. The floor at lib/ (vex-c) is indexed alongside it.
-# It creates no executable and no test target; every build and every run goes
-# through b. The CLion run list lives in .idea/runConfigurations/ (git-ignored,
-# like the rest of .idea/), not in CMake targets.
+# Key invariants:
+# - Project include roots use -iquote (never -I) so repo subdirectories like
+#   vexspoke/math, vexspoke/time, vexspoke/security never shadow libc/POSIX
+#   (<math.h>, <time.h>) or case-insensitive macOS frameworks (<Security/...>).
+# - Each repository is its own STATIC library with repo-scoped include roots
+#   and an explicit dependency DAG, eliminating cross-repo header collisions
+#   (sesh/lang/workspace.h vs b/adapters/lang/workspace.h,
+#    lifetime/capability/capability.h vs graphvex/api_old/capability/capability.h,
+#    vexspoke/thread/thread.h vs re/thread/thread.h,
+#    graphvex/api vs graphvex/api_old).
+# - Rust (rangoon at worktree/rust) is currently shadowed/unused by the C23
+#   runtime; only darkbase/engine/store/store.c still references its C ABI
+#   headers (rust/include).
 # ============================================================================
 
 project(vex-lib LANGUAGES C)
+enable_testing()
+
 set(CMAKE_C_STANDARD 23)
 set(CMAKE_C_STANDARD_REQUIRED YES)
 set(CMAKE_C_EXTENSIONS YES)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+if(NOT WIN32)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
 
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
 endif()
 
 if(APPLE)
-    set(CMAKE_OSX_ARCHITECTURES arm64 CACHE STRING "Native architecture")
-    set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0 CACHE STRING "Supported macOS floor")
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+        set(CMAKE_OSX_ARCHITECTURES arm64 CACHE STRING "Native architecture")
+        set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0 CACHE STRING "Supported macOS floor")
+    else()
+        set(CMAKE_OSX_ARCHITECTURES x86_64 CACHE STRING "Native architecture")
+        set(CMAKE_OSX_DEPLOYMENT_TARGET 13.0 CACHE STRING "Supported macOS floor")
+    endif()
     enable_language(OBJC)
     set(CMAKE_OBJC_STANDARD 23)
     set(CMAKE_OBJC_STANDARD_REQUIRED YES)
     set(CMAKE_OBJC_EXTENSIONS YES)
 endif()
 
-# --- locate the tree --------------------------------------------------------
-# The adapter sits at the repository root, so the root and the hub parent are
-# unambiguous. VEXGRAPH_ROOT contains both `vex/` (the b tree) and `lib/`
-# (vex-c); a copy placed elsewhere fails loudly instead of indexing a sibling.
 get_filename_component(VEXGRAPH_ROOT "${CMAKE_CURRENT_SOURCE_DIR}" ABSOLUTE)
-get_filename_component(VEXGRAPH_HUB "${VEXGRAPH_ROOT}/.." ABSOLUTE)
 if(NOT IS_DIRECTORY "${VEXGRAPH_ROOT}/vex")
-    message(FATAL_ERROR
-        "vexgraph IDE adapter: ${VEXGRAPH_ROOT} has no `vex/` tree. Place "
-        "CMakeLists.txt at the repository root, beside vex/ and lib/.")
+    message(FATAL_ERROR "vexgraph CMake: ${VEXGRAPH_ROOT} has no `vex/` tree.")
 endif()
 
-message(STATUS "vexgraph IDE adapter: root ${VEXGRAPH_ROOT}")
+set(VEXGRAPH_VEXC_ROOT "${VEXGRAPH_ROOT}/lib")
+set(VEXGRAPH_RANGOON_ROOT "${VEXGRAPH_ROOT}/rust")
 
-# Some IDE clangd bundles omit their resource headers. Discover the selected
-# compiler's headers instead of pinning an Xcode version or SDK installation.
+# Discover Clang resource headers for IDE clangd bundles that omit them.
 set(VEXGRAPH_COMPILER_HEADERS "")
 if(CMAKE_C_COMPILER_ID MATCHES "Clang")
     execute_process(COMMAND "${CMAKE_C_COMPILER}" -print-resource-dir
@@ -66,132 +69,466 @@ if(CMAKE_C_COMPILER_ID MATCHES "Clang")
     endif()
 endif()
 
-# --- include roots, derived from vex/ ---------------------------------------
-# The flat library root (vex/) makes repository-prefixed includes resolve —
-# #include "relational-engine/nio/mem.h" — while every repository's own root
-# and src/ gives the subsystem-rooted form a home: #include "database/database.h".
-# Rust FFI headers ride along through their rust/include dirs.
-set(VEXGRAPH_INCLUDE_ROOTS
-    "${VEXGRAPH_ROOT}"
-    "${VEXGRAPH_ROOT}/vex"
-    "${VEXGRAPH_ROOT}/vex/tests")
-
-# vex-c (`lib`) sits at the repository root beside vex/. Adding it as an include
-# root is what makes the bare `#include "vex.h"` door resolve from every tier.
-get_filename_component(VEXGRAPH_VEXC_ROOT "${VEXGRAPH_ROOT}/lib" ABSOLUTE)
-if(IS_DIRECTORY "${VEXGRAPH_VEXC_ROOT}")
-    list(APPEND VEXGRAPH_INCLUDE_ROOTS "${VEXGRAPH_VEXC_ROOT}")
+# Common compile flags shared by every target (INTERFACE library).
+add_library(vex_common_flags INTERFACE)
+target_compile_options(vex_common_flags INTERFACE -std=gnu23 -Wall -Wextra)
+if(VEXGRAPH_COMPILER_HEADERS)
+    target_compile_options(vex_common_flags INTERFACE -isystem "${VEXGRAPH_COMPILER_HEADERS}")
+endif()
+if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+    target_compile_options(vex_common_flags INTERFACE -mcpu=apple-m1)
+endif()
+if(UNIX)
+    target_link_libraries(vex_common_flags INTERFACE m pthread dl)
+elseif(WIN32)
+    find_library(WINPTHREAD_LIB NAMES pthread)
+    target_link_libraries(vex_common_flags INTERFACE
+        ws2_32 bcrypt advapi32 user32 gdi32 ole32 shell32 dwmapi shlwapi iphlpapi psapi winmm)
+    if(WINPTHREAD_LIB)
+        target_link_libraries(vex_common_flags INTERFACE "${WINPTHREAD_LIB}")
+    endif()
 endif()
 
-# rangoon (`rust`) sits at the repository root beside vex/ and lib/. Its C ABI
-# headers are the Rust surface's contract; the root and include/ make the
-# `relational_engine/...` form resolve without a vex/ prefix.
-get_filename_component(VEXGRAPH_RANGOON_ROOT "${VEXGRAPH_ROOT}/rust" ABSOLUTE)
-if(IS_DIRECTORY "${VEXGRAPH_RANGOON_ROOT}")
-    list(APPEND VEXGRAPH_INCLUDE_ROOTS "${VEXGRAPH_RANGOON_ROOT}"
-        "${VEXGRAPH_RANGOON_ROOT}/include")
+# Optional platform libraries (curses, Vulkan for legacy api_old/darling).
+find_library(CURSES_LIB NAMES ncurses curses)
+find_path(VULKAN_INCLUDE_DIR vulkan/vulkan.h PATHS /opt/homebrew/include /usr/local/include)
+find_library(VULKAN_LIB NAMES vulkan PATHS /opt/homebrew/lib /usr/local/lib)
+
+# Shadowed Rust crate (rangoon): checked only for darkbase/engine/store.
+find_library(RANGOON_STATIC_LIB NAMES rangoon
+    PATHS "${VEXGRAPH_RANGOON_ROOT}/target/release" "${VEXGRAPH_RANGOON_ROOT}/target/debug"
+    NO_DEFAULT_PATH)
+if(NOT RANGOON_STATIC_LIB)
+    message(STATUS "vexgraph: rust (rangoon) is shadowed/not built; darkbase/store executables will skip linking re_gmap_*")
 endif()
-file(GLOB vex_entries LIST_DIRECTORIES true RELATIVE "${VEXGRAPH_ROOT}/vex"
-    "${VEXGRAPH_ROOT}/vex/*")
-foreach(entry IN LISTS vex_entries)
-    if(NOT IS_DIRECTORY "${VEXGRAPH_ROOT}/vex/${entry}")
-        continue()
-    endif()
-    list(APPEND VEXGRAPH_INCLUDE_ROOTS "${VEXGRAPH_ROOT}/vex/${entry}")
-    if(IS_DIRECTORY "${VEXGRAPH_ROOT}/vex/${entry}/src")
-        list(APPEND VEXGRAPH_INCLUDE_ROOTS "${VEXGRAPH_ROOT}/vex/${entry}/src")
-    endif()
-    if(IS_DIRECTORY "${VEXGRAPH_ROOT}/vex/${entry}/rust/include")
-        list(APPEND VEXGRAPH_INCLUDE_ROOTS "${VEXGRAPH_ROOT}/vex/${entry}/rust/include")
-    endif()
-    # Some repositories root their subsystems one level down (darkbase's
-    # engine/, b's adapters/). The union index prefers over-resolution to
-    # missing symbols; b derives the precise per-unit roots at build time.
-    file(GLOB sub_entries LIST_DIRECTORIES true RELATIVE "${VEXGRAPH_ROOT}/vex/${entry}"
-        "${VEXGRAPH_ROOT}/vex/${entry}/*")
-    foreach(sub IN LISTS sub_entries)
-        if(IS_DIRECTORY "${VEXGRAPH_ROOT}/vex/${entry}/${sub}")
-            list(APPEND VEXGRAPH_INCLUDE_ROOTS "${VEXGRAPH_ROOT}/vex/${entry}/${sub}")
+
+# Helper: append -iquote <dir> (PUBLIC or PRIVATE) so project headers never shadow <...> system/framework headers.
+function(vex_iquote target scope)
+    foreach(dir IN LISTS ARGN)
+        if(IS_DIRECTORY "${dir}")
+            target_compile_options(${target} ${scope} "SHELL:-iquote \"${dir}\"")
         endif()
     endforeach()
-endforeach()
-list(REMOVE_DUPLICATES VEXGRAPH_INCLUDE_ROOTS)
+endfunction()
 
-# --- sources ----------------------------------------------------------------
-# Every C/ObjC source under vex/, including the shared proof tree and the two
-# tracked exceptions (annotation/, vex-test/). Headers need no object. The one
-# Objective-C++ file (vexspoke's touchid demo) is deliberately not globbed:
-# indexing it would enable OBJCXX, and some generators probe that compiler
-# with the C standard flag, which it rejects — the IDE adapter stays C/ObjC
-# only, and b's own build owns whatever that demo needs.
-file(GLOB_RECURSE VEXGRAPH_SOURCES CONFIGURE_DEPENDS
-    "${VEXGRAPH_ROOT}/vex/*.c"
-    "${VEXGRAPH_ROOT}/vex/*.m")
+# Helper: detect whether a C/ObjC file defines main(...).
+function(vex_file_has_main filepath out_var)
+    file(STRINGS "${filepath}" _main_hits
+        REGEX "^[ \t]*(int|i32|fn|void|signed)[ \t]+main[ \t]*\\(")
+    if(_main_hits)
+        set(${out_var} TRUE PARENT_SCOPE)
+    else()
+        set(${out_var} FALSE PARENT_SCOPE)
+    endif()
+endfunction()
 
-# vex-c (`lib`) sits beside vex/ at the repository root. Its translation units
-# belong in the code model too, or the IDE resolves `vex.h` but never indexes
-# the implementation behind it.
-if(IS_DIRECTORY "${VEXGRAPH_VEXC_ROOT}")
-    file(GLOB_RECURSE VEXGRAPH_VEXC_SOURCES CONFIGURE_DEPENDS
-        "${VEXGRAPH_VEXC_ROOT}/*.c")
-    list(APPEND VEXGRAPH_SOURCES ${VEXGRAPH_VEXC_SOURCES})
-endif()
+# Helper: derive a unique, clean CMake target name from a source path relative to VEXGRAPH_ROOT.
+function(vex_target_name_for_file filepath out_var)
+    file(RELATIVE_PATH _rel "${VEXGRAPH_ROOT}" "${filepath}")
+    string(REGEX REPLACE "^vex/" "" _rel "${_rel}")
+    string(REGEX REPLACE "\\.[^.]+$" "" _rel "${_rel}")
+    string(REGEX REPLACE "[^A-Za-z0-9_]+" "_" _name "${_rel}")
+    if(TARGET "${_name}")
+        set(_name "${_name}_bin")
+    endif()
+    set(${out_var} "${_name}" PARENT_SCOPE)
+endfunction()
 
-# rangoon's production C is the name-search primitive the Rust registry calls.
-# Its test clients and target/ output are not part of the code model.
-if(IS_DIRECTORY "${VEXGRAPH_RANGOON_ROOT}")
-    file(GLOB_RECURSE VEXGRAPH_RANGOON_SOURCES CONFIGURE_DEPENDS
-        "${VEXGRAPH_RANGOON_ROOT}/search/*.c")
-    list(APPEND VEXGRAPH_SOURCES ${VEXGRAPH_RANGOON_SOURCES})
-endif()
+# Helper: declare a repository STATIC library + runnable executables for every main() file in it.
+# Usage:
+#   vex_add_repo(
+#     NAME <lib_target>
+#     DIR <abs_repo_dir>
+#     [EXTRA_INCLUDE_DIRS <dir>...]
+#     [DEPS <target>...]
+#     [TEST_DEPS <target>...]
+#     [TEST_INCLUDE_DIRS <dir>...]
+#     [TEST_EXTRA_SOURCES <file>...]
+#     [EXCLUDE_REGEX <regex>...]
+#     [FRAMEWORKS <fw>...]
+#     [MRC_FILES <file>...]
+#     [NO_ARC]
+#     [SKIP_LINK_EXECUTABLES]
+#   )
+set(VEXGRAPH_ALL_EXES "" CACHE INTERNAL "All runnable executable targets")
+set(VEXGRAPH_INDEX_EXTRAS "" CACHE INTERNAL "Non-main fixture/helper sources kept indexed for LSP")
 
-list(FILTER VEXGRAPH_SOURCES EXCLUDE REGEX "/(\\.b|cmake-build[^/]*|CMakeFiles|\\.git)/")
+function(vex_add_repo)
+    set(options NO_ARC SKIP_LINK_EXECUTABLES)
+    set(oneValueArgs NAME DIR)
+    set(multiValueArgs EXTRA_INCLUDE_DIRS DEPS TEST_DEPS TEST_INCLUDE_DIRS TEST_EXTRA_SOURCES EXCLUDE_REGEX FRAMEWORKS MRC_FILES)
+    cmake_parse_arguments(R "${options}" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
 
-# --- one excluded index library, no runnables --------------------------------
-# One union target on purpose: the IDE code model wants the whole tree, not
-# per-unit partitions. EXCLUDE_FROM_ALL keeps it out of every build.
-add_library(vexgraph_index OBJECT EXCLUDE_FROM_ALL ${VEXGRAPH_SOURCES}
-        vex/re/re.h
-        vex/re/nio/nio.h
-        lib/lang/lang.h
-        vex/re/nio/arena.c
-        vex/re/substrate/relational/cell.c
-        vex/re/substrate/relational/relational.c
-        vex/re/substrate/relational/shelf.c
-        vex/re/substrate/relational/symbol_table.c
-        vex/re/substrate/relational/cell.h
-        vex/re/substrate/relational/relational.h
-        vex/re/substrate/relational/shelf.h
-        vex/re/substrate/relational/symbol_table.h
-        vex/re/substrate/variable/var.c
-        vex/re/substrate/variable/variable_hash_map.c
-        vex/re/substrate/variable/variable_mini_map.c
-        vex/re/substrate/variable/variable_pool.c
-        vex/re/substrate/variable/variable_slot.c
-        vex/re/substrate/variable/var.h
-        vex/re/substrate/variable/variable.h
-        vex/re/substrate/variable/variable_hash_map.h
-        vex/re/substrate/variable/variable_mini_map.h
-        vex/re/substrate/variable/variable_pool.h
-        vex/re/substrate/variable/variable_slot.h
-        vex/re/substrate/substrate.h
-        vex/vexspoke/vexspoke.h
-        vex/_main/main.c)
-if(EXISTS "${VEXGRAPH_VEXC_ROOT}/debug/main.c")
-    target_sources(vexgraph_index PRIVATE "${VEXGRAPH_VEXC_ROOT}/debug/main.c")
-endif()
-set_target_properties(vexgraph_index PROPERTIES LINKER_LANGUAGE C)
-target_include_directories(vexgraph_index PRIVATE ${VEXGRAPH_INCLUDE_ROOTS})
-target_compile_options(vexgraph_index PRIVATE -std=gnu23 -Wall -Wextra)
-if(VEXGRAPH_COMPILER_HEADERS)
-    target_compile_options(vexgraph_index PRIVATE -isystem "${VEXGRAPH_COMPILER_HEADERS}")
-endif()
+    if(NOT IS_DIRECTORY "${R_DIR}")
+        add_library(${R_NAME} INTERFACE)
+        target_link_libraries(${R_NAME} INTERFACE vex_common_flags ${R_DEPS})
+        return()
+    endif()
+
+    if(APPLE)
+        file(GLOB_RECURSE _all_srcs CONFIGURE_DEPENDS "${R_DIR}/*.c" "${R_DIR}/*.m")
+    else()
+        file(GLOB_RECURSE _all_srcs CONFIGURE_DEPENDS "${R_DIR}/*.c")
+    endif()
+    list(FILTER _all_srcs EXCLUDE REGEX "/(\\.b|\\.git|CMakeFiles|cmake-build[^/]*|target)/")
+    foreach(_ex IN LISTS R_EXCLUDE_REGEX)
+        list(FILTER _all_srcs EXCLUDE REGEX "${_ex}")
+    endforeach()
+
+    # Apply ARC vs MRC per .m source file.
+    if(APPLE)
+        foreach(_f IN LISTS _all_srcs)
+            if(_f MATCHES "\\.m$")
+                set(_is_mrc FALSE)
+                if(R_NO_ARC)
+                    set(_is_mrc TRUE)
+                else()
+                    foreach(_mf IN LISTS R_MRC_FILES)
+                        if("${_f}" STREQUAL "${_mf}")
+                            set(_is_mrc TRUE)
+                        endif()
+                    endforeach()
+                endif()
+                if(_is_mrc)
+                    set_source_files_properties("${_f}" PROPERTIES COMPILE_OPTIONS "-fno-objc-arc")
+                else()
+                    set_source_files_properties("${_f}" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+                endif()
+            endif()
+        endforeach()
+    endif()
+
+    set(_lib_srcs "")
+    set(_exe_srcs "")
+    set(_fixture_srcs "")
+
+    foreach(_f IN LISTS _all_srcs)
+        vex_file_has_main("${_f}" _has_main)
+        if(_has_main)
+            list(APPEND _exe_srcs "${_f}")
+        elseif(_f MATCHES "/(test|tests|example|fixtures)/")
+            list(APPEND _fixture_srcs "${_f}")
+        else()
+            list(APPEND _lib_srcs "${_f}")
+        endif()
+    endforeach()
+
+    # Create STATIC or INTERFACE library for the repo.
+    if(_lib_srcs)
+        add_library(${R_NAME} STATIC ${_lib_srcs})
+        set_target_properties(${R_NAME} PROPERTIES LINKER_LANGUAGE C)
+        target_link_libraries(${R_NAME} PUBLIC vex_common_flags ${R_DEPS})
+    else()
+        add_library(${R_NAME} INTERFACE)
+        target_link_libraries(${R_NAME} INTERFACE vex_common_flags ${R_DEPS})
+    endif()
+
+    set(_scope PUBLIC)
+    if(NOT _lib_srcs)
+        set(_scope INTERFACE)
+    endif()
+
+    vex_iquote(${R_NAME} ${_scope} "${R_DIR}" ${R_EXTRA_INCLUDE_DIRS})
+
+    if(APPLE AND R_FRAMEWORKS)
+        foreach(_fw IN LISTS R_FRAMEWORKS)
+            target_link_libraries(${R_NAME} ${_scope} "-framework ${_fw}")
+        endforeach()
+    endif()
+
+    # Create a runnable executable for every file containing main().
+    foreach(_main_file IN LISTS _exe_srcs)
+        vex_target_name_for_file("${_main_file}" _exe_name)
+        set(_extra_for_exe "")
+        if(_main_file MATCHES "/(test|tests)/")
+            set(_extra_for_exe ${R_TEST_EXTRA_SOURCES})
+        endif()
+        if(R_SKIP_LINK_EXECUTABLES)
+            add_library(${_exe_name}_obj OBJECT EXCLUDE_FROM_ALL "${_main_file}")
+            target_link_libraries(${_exe_name}_obj PRIVATE ${R_NAME} ${R_TEST_DEPS})
+            vex_iquote(${_exe_name}_obj PRIVATE "${R_DIR}" ${R_EXTRA_INCLUDE_DIRS} ${R_TEST_INCLUDE_DIRS} "${VEXGRAPH_VEXC_ROOT}/debug")
+        else()
+            add_executable(${_exe_name} "${_main_file}" ${_extra_for_exe})
+            set_target_properties(${_exe_name} PROPERTIES LINKER_LANGUAGE C)
+            target_link_libraries(${_exe_name} PRIVATE ${R_NAME} ${R_TEST_DEPS})
+            vex_iquote(${_exe_name} PRIVATE "${R_DIR}" ${R_EXTRA_INCLUDE_DIRS} ${R_TEST_INCLUDE_DIRS} "${VEXGRAPH_VEXC_ROOT}/debug")
+            if(_main_file MATCHES "/(test|tests)/" AND NOT _main_file MATCHES "_manual_test\\.c$")
+                add_test(NAME "${_exe_name}" COMMAND $<TARGET_FILE:${_exe_name}>)
+            endif()
+            set(_all_exes "${VEXGRAPH_ALL_EXES}")
+            list(APPEND _all_exes "${_exe_name}")
+            set(VEXGRAPH_ALL_EXES "${_all_exes}" CACHE INTERNAL "All runnable executable targets")
+        endif()
+    endforeach()
+
+    # Keep non-main fixture/test-helper files indexed for LSP.
+    if(_fixture_srcs)
+        add_library(${R_NAME}_fixtures OBJECT EXCLUDE_FROM_ALL ${_fixture_srcs})
+        set_target_properties(${R_NAME}_fixtures PROPERTIES LINKER_LANGUAGE C)
+        target_link_libraries(${R_NAME}_fixtures PRIVATE ${R_NAME} ${R_TEST_DEPS})
+        vex_iquote(${R_NAME}_fixtures PRIVATE "${R_DIR}" ${R_EXTRA_INCLUDE_DIRS} ${R_TEST_INCLUDE_DIRS} "${VEXGRAPH_VEXC_ROOT}/debug")
+    endif()
+endfunction()
+
+# ============================================================================
+# LAYER 0: Floor, vex-c (lib/)
+# ============================================================================
+vex_add_repo(
+    NAME vex_lib
+    DIR "${VEXGRAPH_VEXC_ROOT}"
+    EXTRA_INCLUDE_DIRS "${VEXGRAPH_VEXC_ROOT}/debug"
+)
+
+# ============================================================================
+# LAYER 1: Runtime, re (vex/re/)
+# ============================================================================
+set(RE_FRAMEWORKS "")
 if(APPLE)
-    target_compile_options(vexgraph_index PRIVATE -mcpu=apple-m1
-        "$<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>")
+    set(RE_FRAMEWORKS AppKit CoreFoundation CoreServices)
+endif()
+vex_add_repo(
+    NAME vex_re
+    DIR "${VEXGRAPH_ROOT}/vex/re"
+    EXTRA_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex"
+    DEPS vex_lib
+    FRAMEWORKS ${RE_FRAMEWORKS}
+)
+
+# ============================================================================
+# LAYER 2: Foundation, vexspoke (vex/vexspoke/)
+# ============================================================================
+set(VEXSPOKE_FRAMEWORKS "")
+if(APPLE)
+    set(VEXSPOKE_FRAMEWORKS
+        Foundation CoreFoundation Security IOKit CoreGraphics
+        ApplicationServices AppKit ImageIO SystemConfiguration
+        CoreServices LocalAuthentication UniformTypeIdentifiers
+        Network Metal)
+endif()
+vex_add_repo(
+    NAME vex_vexspoke
+    DIR "${VEXGRAPH_ROOT}/vex/vexspoke"
+    EXTRA_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex"
+    DEPS vex_re
+    FRAMEWORKS ${VEXSPOKE_FRAMEWORKS}
+)
+
+# ============================================================================
+# LAYER 3: Core Libraries
+# ============================================================================
+set(LIFETIME_FRAMEWORKS "")
+if(APPLE)
+    set(LIFETIME_FRAMEWORKS
+        Cocoa AppKit Foundation CoreFoundation QuartzCore CoreVideo
+        AVFoundation CoreMedia CoreGraphics CoreServices IOSurface
+        CoreLocation Contacts EventKit Photos UserNotifications)
+endif()
+set(LIFETIME_DEPS vex_vexspoke)
+if(CURSES_LIB)
+    list(APPEND LIFETIME_DEPS "${CURSES_LIB}")
+endif()
+vex_add_repo(
+    NAME vex_lifetime
+    DIR "${VEXGRAPH_ROOT}/vex/lifetime"
+    DEPS ${LIFETIME_DEPS}
+    FRAMEWORKS ${LIFETIME_FRAMEWORKS}
+)
+
+set(SAMPLERATE_FRAMEWORKS "")
+if(APPLE)
+    set(SAMPLERATE_FRAMEWORKS
+        AudioToolbox CoreAudio AVFoundation Foundation CoreFoundation)
+endif()
+vex_add_repo(
+    NAME vex_samplerate
+    DIR "${VEXGRAPH_ROOT}/vex/samplerate"
+    DEPS vex_vexspoke
+    FRAMEWORKS ${SAMPLERATE_FRAMEWORKS}
+)
+
+vex_add_repo(
+    NAME vex_language
+    DIR "${VEXGRAPH_ROOT}/vex/language"
+    DEPS vex_vexspoke
+)
+
+vex_add_repo(
+    NAME vex_hotcwap
+    DIR "${VEXGRAPH_ROOT}/vex/hotcwap"
+    DEPS vex_lifetime vex_vexspoke
+)
+
+vex_add_repo(
+    NAME vex_job
+    DIR "${VEXGRAPH_ROOT}/vex/job"
+    DEPS vex_vexspoke
+)
+
+vex_add_repo(
+    NAME vex_harness
+    DIR "${VEXGRAPH_ROOT}/vex/harness"
+    DEPS vex_vexspoke
+)
+
+vex_add_repo(
+    NAME vex_api_haven
+    DIR "${VEXGRAPH_ROOT}/vex/api-haven"
+    DEPS vex_vexspoke
+)
+
+vex_add_repo(
+    NAME vex_sesh
+    DIR "${VEXGRAPH_ROOT}/vex/sesh"
+    DEPS vex_api_haven vex_vexspoke
+    TEST_DEPS vex_graphvex_api
+)
+
+set(DETERMINANT_DEPS vex_vexspoke)
+if(CURSES_LIB)
+    list(APPEND DETERMINANT_DEPS "${CURSES_LIB}")
+endif()
+vex_add_repo(
+    NAME vex_determinant
+    DIR "${VEXGRAPH_ROOT}/vex/determinant"
+    DEPS ${DETERMINANT_DEPS}
+    TEST_DEPS vex_hotcwap
+)
+
+vex_add_repo(
+    NAME vex_difference
+    DIR "${VEXGRAPH_ROOT}/vex/difference"
+    DEPS vex_determinant vex_hotcwap vex_vexspoke
+)
+
+# darkbase: engine/store/store.c still references shadowed Rust (rangoon) re_gmap_*.
+set(DARKBASE_EXTRA_DEPS vex_vexspoke)
+set(DARKBASE_SKIP_EXES "")
+if(RANGOON_STATIC_LIB)
+    list(APPEND DARKBASE_EXTRA_DEPS "${RANGOON_STATIC_LIB}")
+else()
+    set(DARKBASE_SKIP_EXES SKIP_LINK_EXECUTABLES)
+endif()
+vex_add_repo(
+    NAME vex_darkbase
+    DIR "${VEXGRAPH_ROOT}/vex/darkbase"
+    EXTRA_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/darkbase/engine" "${VEXGRAPH_RANGOON_ROOT}/include"
+    DEPS ${DARKBASE_EXTRA_DEPS}
+    ${DARKBASE_SKIP_EXES}
+)
+
+# ============================================================================
+# LAYER 3b: Graphvex (new vio/Metal/compositor/meld + darling)
+# ============================================================================
+set(GRAPHVEX_API_FRAMEWORKS "")
+if(APPLE)
+    set(GRAPHVEX_API_FRAMEWORKS Metal AppKit Foundation QuartzCore CoreGraphics)
+endif()
+vex_add_repo(
+    NAME vex_graphvex_api
+    DIR "${VEXGRAPH_ROOT}/vex/graphvex/api"
+    EXTRA_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/graphvex"
+    DEPS vex_re
+    FRAMEWORKS ${GRAPHVEX_API_FRAMEWORKS}
+    MRC_FILES
+        "${VEXGRAPH_ROOT}/vex/graphvex/api/metal/mtl_graphics.m"
+        "${VEXGRAPH_ROOT}/vex/graphvex/api/metal/mtl_vpool.m"
+)
+
+vex_add_repo(
+    NAME vex_graphvex_compositor
+    DIR "${VEXGRAPH_ROOT}/vex/graphvex/compositor"
+    EXTRA_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/graphvex"
+    DEPS vex_graphvex_api vex_vexspoke
+)
+
+vex_add_repo(
+    NAME vex_graphvex_meld
+    DIR "${VEXGRAPH_ROOT}/vex/graphvex/meld"
+    EXTRA_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/graphvex"
+    DEPS vex_graphvex_api vex_vexspoke
+)
+
+# darling bridges graphvex/api, compositor (collage), meld, and lifetime.
+# Legacy pre-rewrite api_old files (referencing ui/element.h, graphics/graphics.h,
+# lang/image.h, vulkan/surface.h) are excluded until migrated or removed.
+vex_add_repo(
+    NAME vex_graphvex_darling
+    DIR "${VEXGRAPH_ROOT}/vex/graphvex/darling"
+    EXTRA_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/graphvex"
+    EXCLUDE_REGEX
+        "/c23/event_invoke\\.c$"
+        "/color/color\\.c$"
+        "/drawable/picture\\.c$"
+        "/input/pointer\\.c$"
+        "/properties/(add|remove|revalidate|set_corner_radius|set_cursor|set_location|set_maximum_size|set_minimum_size|set_size)\\.c$"
+    TEST_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/graphvex/darling/test"
+    TEST_EXTRA_SOURCES
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/app/demo_shell.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/anchoring/anchoring_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/events/events_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/widgets/widgets_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/text/text_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/images/images_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/highlighting/highlighting_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/markdown/markdown_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/scene3d/scene3d_page.c"
+    DEPS vex_graphvex_api vex_graphvex_compositor vex_graphvex_meld vex_lifetime vex_vexspoke
+)
+
+# ============================================================================
+# LAYER 4: Tools & Applications
+# ============================================================================
+vex_add_repo(
+    NAME vex_b_lib
+    DIR "${VEXGRAPH_ROOT}/vex/b"
+    EXTRA_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/b/b" "${VEXGRAPH_ROOT}/vex/b/adapters" "${VEXGRAPH_ROOT}/vex/b/adapters/lang"
+    DEPS vex_vexspoke
+)
+
+vex_add_repo(
+    NAME vex_func
+    DIR "${VEXGRAPH_ROOT}/vex/func"
+    DEPS vex_vexspoke
+)
+
+vex_add_repo(
+    NAME vex_impedance
+    DIR "${VEXGRAPH_ROOT}/vex/impedance"
+    DEPS vex_samplerate vex_vexspoke
+)
+
+vex_add_repo(
+    NAME vex_primeagen
+    DIR "${VEXGRAPH_ROOT}/vex/primeagen"
+    DEPS vex_determinant vex_hotcwap vex_api_haven vex_sesh vex_harness vex_language vex_vexspoke
+)
+
+vex_add_repo(
+    NAME vex_semicolon
+    DIR "${VEXGRAPH_ROOT}/vex/semicolon"
+    DEPS vex_determinant vex_language vex_difference vex_vexspoke
+)
+
+vex_add_repo(
+    NAME vex_main_app
+    DIR "${VEXGRAPH_ROOT}/vex/_main"
+    EXTRA_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/_main/phase3" "${VEXGRAPH_ROOT}/vex/vexspoke/generic"
+    DEPS vex_vexspoke
+)
+
+# vex-test: host executable (main.c) + reloadable app-main.c module (.dylib).
+if(EXISTS "${VEXGRAPH_ROOT}/vex/vex-test/app-main.c" AND EXISTS "${VEXGRAPH_ROOT}/vex/vex-test/main.c")
+    add_library(vex_test_app MODULE "${VEXGRAPH_ROOT}/vex/vex-test/app-main.c")
+    set_target_properties(vex_test_app PROPERTIES LINKER_LANGUAGE C)
+    target_link_libraries(vex_test_app PRIVATE vex_graphvex_darling vex_hotcwap vex_lifetime vex_vexspoke)
+    vex_iquote(vex_test_app PRIVATE "${VEXGRAPH_ROOT}/vex/vex-test")
+
+    add_executable(vex_test_host "${VEXGRAPH_ROOT}/vex/vex-test/main.c")
+    set_target_properties(vex_test_host PROPERTIES LINKER_LANGUAGE C)
+    target_link_libraries(vex_test_host PRIVATE vex_graphvex_darling vex_hotcwap vex_lifetime vex_vexspoke)
+    vex_iquote(vex_test_host PRIVATE "${VEXGRAPH_ROOT}/vex/vex-test")
 endif()
 
-list(LENGTH VEXGRAPH_INCLUDE_ROOTS vexgraph_root_count)
-list(LENGTH VEXGRAPH_SOURCES vexgraph_source_count)
-message(STATUS "vexgraph IDE adapter: ${vexgraph_source_count} sources, ${vexgraph_root_count} include roots, derived from vex/ and vex-c")
-message(STATUS "b owns builds; reload CMake after adding files or repositories")
+# Summary
+list(LENGTH VEXGRAPH_ALL_EXES _exe_count)
+message(STATUS "vexgraph CMake: configured ${_exe_count} runnable executables + per-repo libraries (zero -I system shadowing)")

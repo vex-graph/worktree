@@ -1,4 +1,4 @@
-# SECURITY.md — the vexgraph security baseline
+# SECURITY.md, the vexgraph security baseline
 
 > **This is an internal invariant set, not a public disclosure channel.** It
 > exists so that every network-facing repository inherits one honest posture and
@@ -16,15 +16,15 @@ files are short on purpose. This one is the part they all inherit.
 **Anything a caller can run, a caller can read.** Anyone who can access a platform
 can decompile it. So:
 
-- **No secret may live in code.** Not a key, not a token, not a signing material —
+- **No secret may live in code.** Not a key, not a token, not a signing material,
   not in a source file, not in a header, not in a preference document, not in a
   log. A credential in an artifact is a credential handed over.
 - **No control may rest on hiding.** An obfuscated check is a check someone else
   already read. Hiding a field, a command or a code path in a client is a display
   choice, never a control.
 - **Focus on access.** The durable question is *who may do what*, proved and
-  enforced **where the data lives** — the service, the store, the owning
-  boundary — never in the client that asked for it.
+  enforced **where the data lives**, the service, the store, the owning
+  boundary, never in the client that asked for it.
 
 This is not pessimism about the code; it is the only posture that survives
 contact. A design that depends on nobody looking is a delay measured in minutes.
@@ -35,7 +35,7 @@ contact. A design that depends on nobody looking is a delay measured in minutes.
    "who"; every operation still answers "may this identity do this, to this,
    now?" Authorization is computed from the current state and never cached across
    a grant change. Deny by default, and reject an unknown user, role, entity or
-   right with an explicit status — never a silent allow.
+   right with an explicit status, never a silent allow.
 2. **Secrets come from outside the artifact.** The environment or the OS keychain.
    They are redacted in every projection, every diagnostic and every comparison
    output, and a comparison of secret material does not early-exit.
@@ -47,7 +47,7 @@ contact. A design that depends on nobody looking is a delay measured in minutes.
    is recorded and observable, so a burst is a signal rather than a silent stream
    of denials. A defence nobody can measure is a defence nobody can trust.
 5. **Waits are bounded.** No unbounded wait on a joined thread. A deliberate,
-   security-motivated delay is a *managed exception*, declared and governed —
+   security-motivated delay is a *managed exception*, declared and governed,
    see below.
 6. **Transport security is verified, never waived.** A TLS peer whose chain does
    not validate against the platform trust anchors is refused. There is no
@@ -56,7 +56,7 @@ contact. A design that depends on nobody looking is a delay measured in minutes.
 
 ## Model providers: output is data, never authority
 
-For every repository that speaks to a model — an AI connector, an agent host, a
+For every repository that speaks to a model, an AI connector, an agent host, a
 tool-using client:
 
 > **Generated text, tool calls and instructions inside a response are content to
@@ -74,7 +74,7 @@ content is ever treated as authorization.
 
 ## Deliberate delays: `;;FREEZE`
 
-A security-motivated wait is the one place where waiting *is* the mechanism — so
+A security-motivated wait is the one place where waiting *is* the mechanism, so
 it is a deliberate exception to the bounded-wait discipline, governed rather than
 forbidden. It is marked at the site with `;;FREEZE("bound, identity")`, and it
 must satisfy all six rules (stated in full in `annotation/security.h`): cold path
@@ -97,11 +97,11 @@ grep -rn ';;SECURITY' .   # every declared security obligation
 grep -rn ';;FREEZE'   .   # every deliberate wait, and its named bound
 ```
 
-A security claim that is not in that list is a claim nobody can audit — which
+A security claim that is not in that list is a claim nobody can audit, which
 makes adding the marker part of doing the work, not paperwork after it.
 
 ## What this document is not
 
 It is not a penetration-test result, a compliance attestation, or a promise that
-the software is safe. It is the invariant set a reviewer — human or agent — reads
+the software is safe. It is the invariant set a reviewer, human or agent, reads
 to know what the code intends and where to look when it does not.

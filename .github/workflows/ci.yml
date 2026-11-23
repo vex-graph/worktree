@@ -1,0 +1,183 @@
+name: Vexgraph Ecosystem CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Architecture, Linter & Security Audit
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout workspace root
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Clone declared repositories
+        env:
+          ECOSYSTEM_PAT: ${{ secrets.ECOSYSTEM_PAT }}
+        run: |
+          set -euo pipefail
+          if [ -n "${ECOSYSTEM_PAT:-}" ]; then
+            python3 -B tools/python/ci_repos.py clone --auth "$ECOSYSTEM_PAT"
+          else
+            python3 -B tools/python/ci_repos.py clone
+          fi
+
+      - name: Verify declared checkouts
+        run: python3 -B tools/python/ci_repos.py check --require-all
+
+      - name: Verify workflow references and runner labels
+        run: python3 -B tools/python/workflow_refs.py check
+
+      - name: Verify zero bare libc allocations
+        run: python3 -B tools/python/alloc_gate.py check
+
+      - name: Verify style and architecture linter (zero violations)
+        run: python3 -B tools/python/linter.py --no-color lib vex tools
+
+      - name: Secret scan
+        run: |
+          set -euo pipefail
+          if git grep -E -i "BEGIN (RSA|EC|DSA|OPENSSH|PRIVATE) KEY" -- ':(exclude)_notes/' ':(exclude)_trash/'; then
+            echo "::error::Private keys detected in tracked files!"
+            exit 1
+          fi
+
+  build-and-test:
+    name: Build & Test (${{ matrix.target }})
+    needs: audit
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            os: macos-14
+            family: unix
+          - target: darwin-x86_64
+            os: macos-15-intel
+            family: unix
+          - target: linux-x86_64
+            os: ubuntu-24.04
+            family: unix
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+            family: unix
+          - target: windows-x86_64
+            os: windows-latest
+            family: windows
+            msystem: CLANG64
+          - target: windows-arm64
+            os: windows-11-arm
+            family: windows
+            msystem: CLANGARM64
+
+    steps:
+      - name: Checkout workspace root
+        uses: actions/checkout@v4
+
+      - name: Set up Python (Unix)
+        if: matrix.family == 'unix'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Linux C23 toolchain
+        if: startsWith(matrix.target, 'linux-')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build libncurses-dev
+
+      - name: Install macOS build tools
+        if: startsWith(matrix.target, 'darwin-')
+        run: |
+          command -v cmake >/dev/null || brew install cmake
+          command -v ninja >/dev/null || brew install ninja
+
+      - name: Set up Windows C23 toolchain (MSYS2 Clang)
+        if: matrix.family == 'windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          pacboy: clang:p cmake:p ninja:p python:p
+
+      - name: Clone declared repositories (Unix)
+        if: matrix.family == 'unix'
+        shell: bash
+        env:
+          ECOSYSTEM_PAT: ${{ secrets.ECOSYSTEM_PAT }}
+        run: |
+          set -euo pipefail
+          if [ -n "${ECOSYSTEM_PAT:-}" ]; then
+            python3 -B tools/python/ci_repos.py clone --auth "$ECOSYSTEM_PAT"
+          else
+            python3 -B tools/python/ci_repos.py clone
+          fi
+
+      - name: Clone declared repositories (Windows)
+        if: matrix.family == 'windows'
+        shell: msys2 {0}
+        env:
+          ECOSYSTEM_PAT: ${{ secrets.ECOSYSTEM_PAT }}
+        run: |
+          set -euo pipefail
+          if [ -n "${ECOSYSTEM_PAT:-}" ]; then
+            python -B tools/python/ci_repos.py clone --auth "$ECOSYSTEM_PAT"
+          else
+            python -B tools/python/ci_repos.py clone
+          fi
+
+      - name: Tooling check, build & headless tests (Unix)
+        if: matrix.family == 'unix'
+        shell: bash
+        env:
+          VEX_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          python3 -B tools/python/alloc_gate.py check
+          python3 -B tools/python/linter.py --no-color lib vex tools
+          cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang
+          cmake --build build --target \
+            vex_lib vex_re vex_vexspoke vex_lifetime vex_graphvex_api \
+            lib_test_lib_test re_test_re_test vexspoke_test_vexspoke_test \
+            lifetime_test_lifetime_test graphvex_api_tests_api_test
+          ./build/lib_test_lib_test
+          ./build/graphvex_api_tests_api_test
+          ./build/vexspoke_test_vexspoke_test password_verifier
+          ./build/lifetime_test_lifetime_test
+          if [ -d vex/graphvex/compositor ]; then
+            cmake --build build --target vex_graphvex_compositor graphvex_compositor_tests_collage_core_test
+            ./build/graphvex_compositor_tests_collage_core_test
+          fi
+          if [ -d vex/graphvex/meld ]; then
+            cmake --build build --target vex_graphvex_meld graphvex_meld_tests_meld_core_test
+            ./build/graphvex_meld_tests_meld_core_test
+          fi
+
+      - name: Tooling check, build & headless tests (Windows)
+        if: matrix.family == 'windows'
+        shell: msys2 {0}
+        env:
+          VEX_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          python -B tools/python/alloc_gate.py check
+          python -B tools/python/linter.py --no-color lib vex tools
+          cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang
+          cmake --build build --target \
+            vex_lib vex_re vex_graphvex_api \
+            lib_test_lib_test graphvex_api_tests_api_test
+          ./build/lib_test_lib_test.exe
+          ./build/graphvex_api_tests_api_test.exe

@@ -1,0 +1,164 @@
+# Reusable per-repo check. Callers live in each repository as
+# .github/workflows/vexgraph-ci.yml (installed by tools/python/ci_repos.py callers).
+#
+# Strict zero-baseline enforcement across all six canonical targets
+# (macOS/Linux/Windows on arm64 and x86_64).
+name: Vexgraph repo check
+
+on:
+  workflow_call:
+    inputs:
+      tools-ref:
+        description: Branch or tag of vex-graph/worktree that supplies the tools/ tree.
+        required: false
+        type: string
+        default: main
+      build:
+        description: Optional trusted build command, run from the repo root.
+        required: false
+        type: string
+        default: ""
+      test:
+        description: Optional trusted test command, run from the repo root.
+        required: false
+        type: string
+        default: ""
+    secrets:
+      ECOSYSTEM_PAT:
+        description: Optional token, only needed if vex-graph/worktree is private.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Lint, Lawbook & Security (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            os: macos-14
+            family: unix
+          - target: darwin-x86_64
+            os: macos-15-intel
+            family: unix
+          - target: linux-x86_64
+            os: ubuntu-24.04
+            family: unix
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+            family: unix
+          - target: windows-x86_64
+            os: windows-latest
+            family: windows
+            msystem: CLANG64
+          - target: windows-arm64
+            os: windows-11-arm
+            family: windows
+            msystem: CLANGARM64
+    steps:
+      - name: Checkout caller
+        uses: actions/checkout@v4
+
+      - name: Set up Python (Unix)
+        if: matrix.family == 'unix'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Windows Python & Clang (MSYS2)
+        if: matrix.family == 'windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          pacboy: clang:p python:p
+
+      - name: Fetch worktree tools (Unix)
+        if: matrix.family == 'unix'
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.ECOSYSTEM_PAT }}
+          REF: ${{ inputs.tools-ref }}
+        run: |
+          set -euo pipefail
+          auth=""
+          if [ -n "${TOKEN:-}" ]; then auth="${TOKEN}@"; fi
+          dir="${RUNNER_TEMP}/worktree-tools"
+          rm -rf "$dir"
+          git clone --depth 1 --branch "$REF" --filter=blob:none --sparse \
+            "https://${auth}github.com/vex-graph/worktree.git" "$dir"
+          git -C "$dir" sparse-checkout set tools
+          echo "WORKTREE_TOOLS=$dir" >> "$GITHUB_ENV"
+
+      - name: Fetch worktree tools (Windows)
+        if: matrix.family == 'windows'
+        shell: msys2 {0}
+        env:
+          TOKEN: ${{ secrets.ECOSYSTEM_PAT }}
+          REF: ${{ inputs.tools-ref }}
+        run: |
+          set -euo pipefail
+          auth=""
+          if [ -n "${TOKEN:-}" ]; then auth="${TOKEN}@"; fi
+          dir="$(cygpath -u "$RUNNER_TEMP")/worktree-tools"
+          rm -rf "$dir"
+          git clone --depth 1 --branch "$REF" --filter=blob:none --sparse \
+            "https://${auth}github.com/vex-graph/worktree.git" "$dir"
+          git -C "$dir" sparse-checkout set tools
+          echo "WORKTREE_TOOLS=$dir" >> "$GITHUB_ENV"
+
+      - name: Lawbook, linter & secret audit (Unix)
+        if: matrix.family == 'unix'
+        shell: bash
+        run: |
+          set -euo pipefail
+          count=$(find . -maxdepth 1 -name '*-preferences.md' -type f | wc -l)
+          if [ "$count" -lt 1 ]; then
+            echo "::error::No <repo>-preferences.md at the repository root."
+            exit 1
+          fi
+          python3 -B "$WORKTREE_TOOLS/tools/python/linter.py" --no-color .
+          if git grep -E -i "BEGIN (RSA|EC|DSA|OPENSSH|PRIVATE) KEY" -- ':!_notes/' ':!_trash/'; then
+            echo "::error::Private keys detected in tracked files!"
+            exit 1
+          fi
+
+      - name: Lawbook, linter & secret audit (Windows)
+        if: matrix.family == 'windows'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          count=$(find . -maxdepth 1 -name '*-preferences.md' -type f | wc -l)
+          if [ "$count" -lt 1 ]; then
+            echo "::error::No <repo>-preferences.md at the repository root."
+            exit 1
+          fi
+          python -B "$WORKTREE_TOOLS/tools/python/linter.py" --no-color .
+          if git grep -E -i "BEGIN (RSA|EC|DSA|OPENSSH|PRIVATE) KEY" -- ':!_notes/' ':!_trash/'; then
+            echo "::error::Private keys detected in tracked files!"
+            exit 1
+          fi
+
+      - name: Build (optional, Unix)
+        if: matrix.family == 'unix' && inputs.build != ''
+        shell: bash
+        run: ${{ inputs.build }}
+
+      - name: Build (optional, Windows)
+        if: matrix.family == 'windows' && inputs.build != ''
+        shell: msys2 {0}
+        run: ${{ inputs.build }}
+
+      - name: Test (optional, Unix)
+        if: matrix.family == 'unix' && inputs.test != ''
+        shell: bash
+        run: ${{ inputs.test }}
+
+      - name: Test (optional, Windows)
+        if: matrix.family == 'windows' && inputs.test != ''
+        shell: msys2 {0}
+        run: ${{ inputs.test }}

@@ -1,10 +1,10 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# vex-graph/worktree — root superbuild + agent docs repository.
+# vex-graph/worktree, root superbuild + agent docs repository.
 #
 # This root repo tracks ONLY the workspace scaffolding and documentation.
 # Every directory below is an *independent* git checkout with its own remote.
 # They are ignored here on purpose so this repo never duplicates their content.
-# Commit and push inside each of those checkouts — never here.
+# Commit and push inside each of those checkouts, never here.
 # ─────────────────────────────────────────────────────────────────────────────
 
 # Build
@@ -15,6 +15,9 @@ build/
 *.dylib
 *.dSYM/
 .*
+!.github/
+!.github/**
+!.gitignore
 
 # IDE / editor
 .idea/
