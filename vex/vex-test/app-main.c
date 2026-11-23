@@ -1,58 +1,62 @@
-//
-// Created by Vex on 11/2/26.
-// this is another main for hotloading process that needs to be inserted into an executable to be replaced easily
-//
-// ============================================================================
-// ;;DEFINITION: THE RELOADABLE APPLICATION (app-main.c)
-// ============================================================================
-// Compiled to a `.dylib` (type: "module") and swapped in place by hotcwap.
-// It owns the app's BEHAVIOR and its small logical state (`s_scene`); it never
-// owns the process, the OS window, or the Frame. The host (main.c) calls into
-// this file only through app_contract.h:
-//
-//     App_attach(frame)  -> build the panel tree into the host's frame
-//     App_frame(scene, t)-> advance one frame (draw is the frame's job)
-//     App_detach(scene)  -> drop references before the image is unloaded
-//
-// ;;OVERVIEW: OWNERSHIP & SWAP CONTRACT
-// ============================================================================
-// Panels attached with Frame_add are OWNED by the Frame (darling, core role).
-// App_detach therefore never frees them: it only forgets them via sceneForget,
-// and the host's Frame_removePanels is what actually releases them.
-//
-// Static storage (`AppScene s_scene`) holds borrowed Frame/Panel handles plus
-// v2 state (`pulseBias`, `selected`, `phase`). Swap exports read by hotcwap:
-//     Hot_init_module / Hot_shutdown_module
-//     Hot_getExports                  -> static trampoline export table
-//     Hot_save / Hot_restore          -> v1/v2 logical state serialization
-//     Hot_migrate / Hot_manifest      -> v1 -> v2 promotion and descriptor
-// ============================================================================
+/**
+ * Created by Vex on 11/2/26.
+ * this is another main for hotloading process that needs to be inserted into an executable to be replaced easily
+ *
+ * ============================================================================
+ * ;;DEFINITION: THE RELOADABLE APPLICATION (app-main.c)
+ * ============================================================================
+ * Compiled to a `.dylib` (type: "module") and swapped in place by hotcwap.
+ * It owns the app's BEHAVIOR and its small logical state (`s_scene`); it never
+ * owns the process, the OS window, or the Frame. The host (main.c) calls into
+ * this file only through app_contract.h:
+ *
+ * App_attach(frame)   to  build the panel tree into the host's frame
+ * App_frame(scene, t) to  advance one frame (draw is the frame's job)
+ * App_detach(scene)   to  drop references before the image is unloaded
+ *
+ * ;;OVERVIEW: OWNERSHIP & SWAP CONTRACT
+ * ============================================================================
+ * Panels attached with Frame_add are OWNED by the Frame (darling, core role).
+ * App_detach therefore never frees them: it only forgets them via sceneForget,
+ * and the host's Frame_removePanels is what actually releases them.
+ *
+ * Static storage (`AppScene s_scene`) holds borrowed Frame/Panel handles plus
+ * v2 state (`pulseBias`, `selected`, `phase`). Swap exports read by hotcwap:
+ * Hot_init_module / Hot_shutdown_module
+ * Hot_getExports                   to  static trampoline export table
+ * Hot_save / Hot_restore           to  v1/v2 logical state serialization
+ * Hot_migrate / Hot_manifest       to  v1  to  v2 promotion and descriptor
+ * ============================================================================
+ */
 
 #include "vex.h"
 #include "app_contract.h"
+#include "re/primitive/vex-string.h"
 
 #include "c23/overload.h"
 #include "frame/frame.h"
 #include "panel/panel.h"
-#include "graphics/graphics.h"
-#include "ui/element.h"
 
 #include <math.h>
 #include <string.h>
 
-// following the directory going forward:
-// worktree > organization > repository > <directory tree> > file
-//
-// This module may include downward only (R4 darling, R3 graphvex). It must not
-// include lifetime/hotcwap headers: the host owns those, and the module is
-// linked with -undefined dynamic_lookup so it borrows them at load time rather
-// than building a second copy (Compose down, never rebuild / no shadow owners).
+/**
+ * following the directory going forward:
+ * worktree > organization > repository > <directory tree> > file
+ *
+ * This module may include downward only (R4 darling, R3 graphvex). It must not
+ * include lifetime/hotcwap headers: the host owns those, and the module is
+ * linked with -undefined dynamic_lookup so it borrows them at load time rather
+ * than building a second copy (Compose down, never rebuild / no shadow owners).
+ */
 
-// ── state schema ────────────────────────────────────────────────────────────
-// v2: magic + schema + pulseBias + selected. 16 bytes, fixed, POD only.
-// No pointer ever enters this blob: a pointer into the old image is exactly what
-// a swap must not preserve.
-#define APP_SCHEMA_MAGIC 0x56455841u // "VEXA"
+/**
+ * ── state schema ────────────────────────────────────────────────────────────
+ * v2: magic + schema + pulseBias + selected. 16 bytes, fixed, POD only.
+ * No pointer ever enters this blob: a pointer into the old image is exactly what
+ * a swap must not preserve.
+ */
+#define APP_SCHEMA_MAGIC 0x56455841u /** "VEXA" */
 #define APP_SCHEMA_VERSION 2u
 #define APP_STATE_SIZE 16u
 #define APP_STATE_V1_SIZE 12u
@@ -63,38 +67,87 @@
 #define APP_CARD_HEIGHT 200.0f
 #define APP_CARD_GAP 24.0f
 
-// ── the scene: module-owned, one per generation ─────────────────────────────
-// Static storage keeps the hot path allocation-free (Root Law 37). The host
-// holds this pointer only between App_attach and App_detach.
+/**
+ * Module-owned scene state, one per generation.
+ * Static storage keeps the hot path allocation-free; the host holds this
+ * pointer only between App_attach and App_detach.
+ * Frame *frame - borrowed host-owned frame
+ * Panel *cards[APP_CARD_COUNT] - borrowed cards owned by frame after Frame_add
+ * u32 cardCount - number of attached cards
+ * f32 pulseBias - animation bias surviving a hot swap
+ * i32 selected - selected card index surviving a hot swap
+ * f32 phase - frame-local animation phase reset on swap
+ */
 struct AppScene {
-    Frame *frame;                    // borrowed (host-owned)
-    Panel *cards[APP_CARD_COUNT];    // borrowed after Frame_add (frame owns)
+    Frame *frame;
+    Panel *cards[APP_CARD_COUNT];
     u32 cardCount;
-    f32 pulseBias;                 // survives a swap
-    i32 selected;                // survives a swap
-    f32 phase;                     // frame-local; resets on swap
+    f32 pulseBias;
+    i32 selected;
+    f32 phase;
 };
 
 static struct AppScene s_scene;
 
-// ── palette ─────────────────────────────────────────────────────────────────
-static const Color s_cardColor[APP_CARD_COUNT] = {
-    COLOR_RGBA(94, 160, 220, 255),
-    COLOR_RGBA(220, 140, 96, 255),
-    COLOR_RGBA(120, 200, 150, 255),
-};
-
-// CORE FUNCTIONS (PUBLIC & PRIVATE)
-
-// Drops the module's references to panels the host frame owns. Never frees.
-static fn sceneForget(struct AppScene *scene) {
-    for (u32 i = 0; i < APP_CARD_COUNT; i++)
-        (*scene).cards[i] = nullptr;
-    (*scene).cardCount = 0;
-    (*scene).frame = nullptr;
+static inline Frame *AppScene_frame(const struct AppScene *self)
+{
+    return (*self).frame;
+}
+static inline fn AppScene_setFrame(struct AppScene *self, Frame *frame)
+{
+    (*self).frame = frame;
+}
+static inline Panel *AppScene_cards(const struct AppScene *self, u32 index)
+{
+    return (*self).cards[index];
+}
+static inline fn AppScene_setCards(struct AppScene *self, u32 index, Panel *card)
+{
+    (*self).cards[index] = card;
+}
+static inline u32 AppScene_cardCount(const struct AppScene *self)
+{
+    return (*self).cardCount;
+}
+static inline fn AppScene_setCardCount(struct AppScene *self, u32 count)
+{
+    (*self).cardCount = count;
+}
+static inline f32 AppScene_pulseBias(const struct AppScene *self)
+{
+    return (*self).pulseBias;
+}
+static inline i32 AppScene_selected(const struct AppScene *self)
+{
+    return (*self).selected;
+}
+static inline f32 AppScene_phase(const struct AppScene *self)
+{
+    return (*self).phase;
+}
+static inline fn AppScene_setPhase(struct AppScene *self, f32 phase)
+{
+    (*self).phase = phase;
 }
 
-// ── the app contract ────────────────────────────────────────────────────────
+/** ── palette ───────────────────────────────────────────────────────────────── */
+static const u32 s_cardColor[APP_CARD_COUNT] = {
+    0x5EA0DCFFu,
+    0xDC8C60FFu,
+    0x78C896FFu,
+};
+
+/** CORE FUNCTIONS (PUBLIC & PRIVATE) */
+
+/** Drops the module's references to panels the host frame owns. Never frees. */
+static fn sceneForget(struct AppScene *scene) {
+    for (u32 i = 0; i < APP_CARD_COUNT; i++)
+        AppScene_setCards(scene, i, nullptr);
+    AppScene_setCardCount(scene, 0);
+    AppScene_setFrame(scene, nullptr);
+}
+
+/** ── the app contract ──────────────────────────────────────────────────────── */
 
 /** Builds the card row into the host-owned frame and returns the scene. */
 AppScene *App_attach(Frame *frame) {
@@ -105,15 +158,15 @@ AppScene *App_attach(Frame *frame) {
 
     sceneForget(self);
 
-    (*self).frame = frame;
+    AppScene_setFrame(self, frame);
 
     Rect root = Frame_root(frame);
 
     f32 rowWidth = APP_CARD_COUNT * APP_CARD_WIDTH + (APP_CARD_COUNT - 1) * APP_CARD_GAP;
 
-    f32 startX = (root.w - rowWidth) * 0.5f;
+    f32 startX = (root.width - rowWidth) * 0.5f;
 
-    f32 y = (root.h - APP_CARD_HEIGHT) * 0.5f;
+    f32 y = (root.height - APP_CARD_HEIGHT) * 0.5f;
 
     for (u32 i = 0; i < APP_CARD_COUNT; i++) {
         Panel *card = Panel(APP_CARD_WIDTH, APP_CARD_HEIGHT);
@@ -132,9 +185,7 @@ AppScene *App_attach(Frame *frame) {
 
         Panel_setBackground(card, s_cardColor[i]);
 
-        Panel_setShadow(card, 0.0f, 8.0f, 24.0f);
-
-        Panel_setShadowColor(card, COLOR_RGBA(0, 0, 0, 90));
+        Panel_setShadow(card, 0.0f, 8.0f, 24.0f, ColorRGBA_pack(0u, 0u, 0u, 90u));
 
         if (!Frame_add(frame, card)) {
             Panel_destroy(card);
@@ -143,11 +194,10 @@ AppScene *App_attach(Frame *frame) {
 
             return nullptr;
         }
-        // Frame_add made the Frame the owner; this is a borrowed view.
-        (*self).cards[i] = card;
+        AppScene_setCards(self, i, card);
     }
 
-    (*self).cardCount = APP_CARD_COUNT;
+    AppScene_setCardCount(self, APP_CARD_COUNT);
 
     Frame_invalidate(frame);
 
@@ -156,27 +206,27 @@ AppScene *App_attach(Frame *frame) {
 
 /** Advances one frame: the card row breathes, the selected card lifts. */
 fn App_frame(AppScene *scene, d64 nowSeconds) {
-    if (!scene || !(*scene).frame) 
+    if (!scene || !AppScene_frame(scene)) 
         return;
 
-    (*scene).phase = (f32) nowSeconds + (*scene).pulseBias;
+    AppScene_setPhase(scene, (f32) nowSeconds + AppScene_pulseBias(scene));
 
-    f32 pulse = 0.5f + 0.5f * sinf((*scene).phase * 6.28318530718f);
+    f32 pulse = 0.5f + 0.5f * sinf(AppScene_phase(scene) * 6.28318530718f);
 
-    for (u32 i = 0; i < (*scene).cardCount; i++) {
-        Panel *card = (*scene).cards[i];
+    for (u32 i = 0; i < AppScene_cardCount(scene); i++) {
+        Panel *card = AppScene_cards(scene, i);
 
         if (!card) 
             continue;
 
-        bool selected = (i32) i == (*scene).selected;
+        bool selected = (i32) i == AppScene_selected(scene);
 
         f32 grow = selected ? 1.0f + 0.06f * pulse : 1.0f;
 
         Panel_setSize(card, APP_CARD_WIDTH * grow, APP_CARD_HEIGHT * grow);
     }
 
-    Frame_invalidate((*scene).frame);
+    Frame_invalidate(AppScene_frame(scene));
 }
 
 /** Drops module references; the frame still owns (and later frees) the panels. */
@@ -187,7 +237,7 @@ fn App_detach(AppScene *scene) {
     sceneForget(scene);
 }
 
-// ── loader exports ──────────────────────────────────────────────────────────
+/** ── loader exports ────────────────────────────────────────────────────────── */
 
 /** Module initialization export (the loader reaches App_attach for real work). */
 bool Hot_init_module() {
@@ -268,7 +318,7 @@ bool Hot_restore(const_any buf, bytes len) {
 }
 
 /** Converts a supported legacy blob to the v2 layout, or copies a fitting one. */
-bool Hot_migrate(const char *oldVersion, const_any oldBuf, bytes oldLen,
+bool Hot_migrate(string oldVersion, const_any oldBuf, bytes oldLen,
                  any newBuf, bytes newCap, bytes *outLen) {
     if (!oldVersion || !oldBuf || !newBuf || !outLen || newCap < APP_STATE_SIZE) 
         return false;
@@ -277,7 +327,7 @@ bool Hot_migrate(const char *oldVersion, const_any oldBuf, bytes oldLen,
 
     const u32 schema = APP_SCHEMA_VERSION;
 
-    if (strcmp(oldVersion, APP_LEGACY_VERSION) == 0 && oldLen == APP_STATE_V1_SIZE) {
+    if (string_compare(oldVersion, APP_LEGACY_VERSION) == 0 && oldLen == APP_STATE_V1_SIZE) {
         memcpy(newBuf, &magic, 4);
 
         memcpy((u8*) newBuf + 4, &schema, 4);
@@ -300,7 +350,7 @@ bool Hot_migrate(const char *oldVersion, const_any oldBuf, bytes oldLen,
 }
 
 /** Static descriptor of this module (name, schema, exports, dependencies). */
-const char *Hot_manifest() {
+string Hot_manifest() {
     return "{\"name\": \"gallery_app\", \"version\": \"2.0.0\", "
            "\"type_ids\": [{\"name\": \"GalleryState\", \"value\": 3}], "
            "\"exports\": [\"App_attach\", \"App_frame\", \"App_detach\", "
@@ -310,12 +360,7 @@ const char *Hot_manifest() {
            "\"dependencies\": []}";
 }
 
-// LOADER ABI EXPORT — row layout must match hot/hot.c:
-//   { const char *name; any fn; } entries[], count via Hot_getExports.
-typedef struct HotModuleExport {
-    const char *name;
-    any fn;
-} HotModuleExport;
+
 
 static const HotModuleExport s_exports[] = {
     { "App_attach",           (any) App_attach },
