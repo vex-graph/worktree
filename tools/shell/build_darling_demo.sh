@@ -69,6 +69,8 @@ compile_obj "$root/vex/graphvex/compositor/source/source_cocoa.m" "$obj_dir/sour
 compile_obj "$root/vex/graphvex/compositor/text/text_cocoa.m" "$obj_dir/text_cocoa.o" "$root/vex/graphvex/compositor/text/text.h"
 compile_obj "$root/vex/lifetime/window/traffic_light_cocoa.m" "$obj_dir/traffic_light_cocoa.o" "$root/vex/lifetime/window/window.h"
 compile_obj "$root/vex/lifetime/window/window_cocoa.m" "$obj_dir/window_cocoa.o" "$root/vex/lifetime/window/window.h"
+compile_obj "$root/vex/lifetime/window/menu_bar_cocoa.m" "$obj_dir/menu_bar_cocoa.o" "$root/vex/lifetime/window/menu_bar.h"
+compile_obj "$root/vex/lifetime/window/status_bar_cocoa.m" "$obj_dir/status_bar_cocoa.o" "$root/vex/lifetime/window/status_bar.h"
 compile_obj "$root/vex/re/clipboard/clipboard_mac.m" "$obj_dir/clipboard_mac.o" "$root/vex/re/clipboard/clipboard.h"
 
 c_srcs=()
@@ -107,6 +109,7 @@ done < <(
 
 demo_srcs=(
     "$root/vex/graphvex/darling/test/darling_demo.c"
+    "$root/vex/graphvex/darling/test/edge_exhaust.c"
     "$root/vex/graphvex/darling/test/app/demo_shell.c"
 )
 while IFS= read -r f; do
@@ -129,6 +132,8 @@ clang -std=gnu23 -g -O2 -Wall -Wextra -Werror \
     "$obj_dir/text_cocoa.o" \
     "$obj_dir/traffic_light_cocoa.o" \
     "$obj_dir/window_cocoa.o" \
+    "$obj_dir/menu_bar_cocoa.o" \
+    "$obj_dir/status_bar_cocoa.o" \
     "$obj_dir/clipboard_mac.o" \
     -framework Foundation -framework Metal -framework QuartzCore -framework AppKit \
     -framework CoreGraphics -framework CoreText -framework CoreVideo -framework IOKit \
