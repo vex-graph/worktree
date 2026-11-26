@@ -14,7 +14,7 @@ cmake_minimum_required(VERSION 3.24)
 #   and an explicit dependency DAG, eliminating cross-repo header collisions
 #   (sesh/lang/workspace.h vs b/adapters/lang/workspace.h,
 #    lifetime/capability/capability.h vs graphvex/api_old/capability/capability.h,
-#    vexspoke/thread/thread.h vs re/thread/thread.h,
+#    vexspoke/thread/vexspoke_thread.h vs re/thread/re_thread.h (resolved),
 #    graphvex/api vs graphvex/api_old).
 # - Rust (rangoon at worktree/rust) is currently shadowed/unused by the C23
 #   runtime; only darkbase/engine/store/store.c still references its C ABI
@@ -365,6 +365,18 @@ vex_add_repo(
 )
 
 vex_add_repo(
+    NAME vex_sandcastles
+    DIR "${VEXGRAPH_ROOT}/vex/sandcastles"
+    DEPS vex_re
+)
+
+vex_add_repo(
+    NAME vex_vexjs
+    DIR "${VEXGRAPH_ROOT}/vex/vexjs"
+    DEPS vex_re
+)
+
+vex_add_repo(
     NAME vex_harness
     DIR "${VEXGRAPH_ROOT}/vex/harness"
     DEPS vex_vexspoke
@@ -464,15 +476,31 @@ vex_add_repo(
     TEST_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/graphvex/darling/test"
     TEST_EXTRA_SOURCES
         "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/app/demo_shell.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/transforms/transforms_page.c"
         "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/anchoring/anchoring_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/radius/radius_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/borders/borders_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/clipping/clipping_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/shadows/shadows_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/transparency/transparency_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/images/images_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/compositor/compositor_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/filters/filters_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/scroll/scroll_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/layout/layout_page.c"
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/text/text_page.c"
         "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/events/events_page.c"
         "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/widgets/widgets_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/text/text_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/images/images_page.c"
         "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/highlighting/highlighting_page.c"
         "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/markdown/markdown_page.c"
         "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/scene3d/scene3d_page.c"
     DEPS vex_graphvex_api vex_graphvex_compositor vex_graphvex_meld vex_lifetime vex_vexspoke
+)
+
+vex_add_repo(
+    NAME vex_graphvex_web
+    DIR "${VEXGRAPH_ROOT}/vex/graphvex/web"
+    DEPS vex_vexjs vex_re
 )
 
 # ============================================================================
@@ -514,6 +542,12 @@ vex_add_repo(
     DIR "${VEXGRAPH_ROOT}/vex/_main"
     EXTRA_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/_main/phase3" "${VEXGRAPH_ROOT}/vex/vexspoke/generic"
     DEPS vex_vexspoke
+)
+
+vex_add_repo(
+    NAME vex_elrio
+    DIR "${VEXGRAPH_ROOT}/vex/elrio"
+    DEPS vex_sandcastles vex_vexjs vex_re
 )
 
 # vex-test: host executable (main.c) + reloadable app-main.c module (.dylib).
