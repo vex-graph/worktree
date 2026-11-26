@@ -1,0 +1,145 @@
+#!/bin/bash
+# tools/shell/build_darling_demo.sh -- repeatable DarlingDemo.app build,
+# Objective-C/C support object rebuild, and .metal shader sync.
+#
+# Usage:
+#   ./tools/shell/build_darling_demo.sh [--rebuild] [--headless]
+set -euo pipefail
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+root=$(CDPATH= cd -- "$here/../.." && pwd)
+cd "$root"
+
+rebuild=0
+headless=0
+for arg in "$@"; do
+    case "$arg" in
+        --rebuild)  rebuild=1 ;;
+        --headless) headless=1 ;;
+        *)
+            echo "build_darling_demo.sh: unknown option '$arg'" >&2
+            exit 1
+            ;;
+    esac
+done
+
+obj_dir="$root/.b/darling_demo_obj"
+mkdir -p "$obj_dir"
+
+includes=(
+    -iquote "$root/lib"
+    -iquote "$root/vex/graphvex/darling"
+    -iquote "$root/vex/graphvex/darling/test"
+    -iquote "$root/vex/graphvex/compositor"
+    -iquote "$root/vex/graphvex/meld"
+    -iquote "$root/vex/graphvex/api"
+    -iquote "$root/vex/graphvex"
+    -iquote "$root/vex/lifetime"
+    -iquote "$root/vex/vexspoke"
+    -iquote "$root/vex/sandcastles"
+    -iquote "$root/vex/re"
+    -iquote "$root/vex"
+)
+
+compile_obj() {
+    src=$1
+    obj=$2
+    dep=${3:-}
+    need=0
+    if [ "$rebuild" -eq 1 ] || [ ! -f "$obj" ] || [ "$src" -nt "$obj" ]; then
+        need=1
+    elif [ -n "$dep" ] && [ "$dep" -nt "$obj" ]; then
+        need=1
+    fi
+    if [ "$need" -eq 1 ]; then
+        echo "  CC $src"
+        extra_flags=()
+        case "$src" in
+            *.m) extra_flags=(-Wno-arc-bridge-casts-disallowed-in-nonarc) ;;
+        esac
+        clang -std=gnu23 -g -O2 -Wall -Wextra -Werror \
+            ${extra_flags[@]+"${extra_flags[@]}"} "${includes[@]}" -c "$src" -o "$obj"
+    fi
+}
+
+compile_obj "$root/vex/graphvex/api/metal/mtl_graphics.m" "$obj_dir/mtl_graphics.o" "$root/vex/graphvex/api/metal/mtl_internal.h"
+compile_obj "$root/vex/graphvex/api/metal/mtl_vpool.m" "$obj_dir/mtl_vpool.o" "$root/vex/graphvex/api/metal/mtl_internal.h"
+compile_obj "$root/vex/sandcastles/nio/secure_mem.c" "$obj_dir/secure_mem.o" "$root/vex/sandcastles/nio/nio.h"
+compile_obj "$root/vex/graphvex/compositor/source/source_cocoa.m" "$obj_dir/source_cocoa.o" "$root/vex/graphvex/compositor/source/source.h"
+compile_obj "$root/vex/graphvex/compositor/text/text_cocoa.m" "$obj_dir/text_cocoa.o" "$root/vex/graphvex/compositor/text/text.h"
+compile_obj "$root/vex/lifetime/window/traffic_light_cocoa.m" "$obj_dir/traffic_light_cocoa.o" "$root/vex/lifetime/window/window.h"
+compile_obj "$root/vex/lifetime/window/window_cocoa.m" "$obj_dir/window_cocoa.o" "$root/vex/lifetime/window/window.h"
+compile_obj "$root/vex/re/clipboard/clipboard_mac.m" "$obj_dir/clipboard_mac.o" "$root/vex/re/clipboard/clipboard.h"
+
+c_srcs=()
+while IFS= read -r f; do
+    c_srcs+=("$f")
+done < <(
+    find \
+        "$root/lib" \
+        "$root/vex/re" \
+        "$root/vex/vexspoke/time" \
+        "$root/vex/vexspoke/nio" \
+        "$root/vex/vexspoke/math" \
+        "$root/vex/vexspoke/lang" \
+        "$root/vex/vexspoke/input" \
+        "$root/vex/lifetime/window" \
+        "$root/vex/lifetime/capability" \
+        "$root/vex/lifetime/nio" \
+        "$root/vex/graphvex/api" \
+        "$root/vex/graphvex/compositor" \
+        "$root/vex/graphvex/meld" \
+        "$root/vex/graphvex/darling" \
+        -name '*.c' \
+        -not -name 'hello.c' \
+        -not -path '*/test/*' \
+        -not -path '*/tests/*' \
+        -not -path '*/substrate/*' \
+        -not -path '*/benchmarks/*' \
+        -not -path '*/examples/*' \
+        -not -path '*/darling/c23/event_invoke.c' \
+        -not -path '*/darling/color/color.c' \
+        -not -path '*/darling/drawable/picture.c' \
+        -not -path '*/darling/input/pointer.c' \
+        -not -path '*/darling/properties/*' \
+        | sort
+)
+
+demo_srcs=(
+    "$root/vex/graphvex/darling/test/darling_demo.c"
+    "$root/vex/graphvex/darling/test/app/demo_shell.c"
+)
+while IFS= read -r f; do
+    demo_srcs+=("$f")
+done < <(find "$root/vex/graphvex/darling/test/pages" -name '*.c' | sort)
+
+out_tmp="$obj_dir/DarlingDemo.new"
+app_bin="$root/DarlingDemo.app/Contents/MacOS/DarlingDemo"
+shader_dst="$root/DarlingDemo.app/Contents/Resources/shader/msl"
+mkdir -p "$(dirname "$app_bin")" "$shader_dst"
+
+echo "  LD DarlingDemo"
+clang -std=gnu23 -g -O2 -Wall -Wextra -Werror \
+    "${includes[@]}" \
+    "${c_srcs[@]}" "${demo_srcs[@]}" \
+    "$obj_dir/mtl_graphics.o" \
+    "$obj_dir/mtl_vpool.o" \
+    "$obj_dir/secure_mem.o" \
+    "$obj_dir/source_cocoa.o" \
+    "$obj_dir/text_cocoa.o" \
+    "$obj_dir/traffic_light_cocoa.o" \
+    "$obj_dir/window_cocoa.o" \
+    "$obj_dir/clipboard_mac.o" \
+    -framework Foundation -framework Metal -framework QuartzCore -framework AppKit \
+    -framework CoreGraphics -framework CoreText -framework CoreVideo -framework IOKit \
+    -framework IOSurface -framework ImageIO -framework CoreFoundation -framework CoreServices \
+    -lm -lpthread \
+    -o "$out_tmp"
+
+mv -f "$out_tmp" "$app_bin"
+cp -f "$root/vex/graphvex/compositor/shader/msl/"*.metal "$shader_dst/"
+
+if [ "$headless" -eq 1 ]; then
+    "$app_bin" --headless
+    (cd / && "$app_bin" --headless)
+fi
