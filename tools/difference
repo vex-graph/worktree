@@ -7,12 +7,19 @@ root=$(CDPATH= cd -- "$here/.." && pwd)
 out_dir="$root/vex/difference/.build"
 bin="$out_dir/difference"
 
+lib_srcs=$(find "$root/lib" -name '*.c' -not -path '*/test/*' -not -path '*/tests/*' | sort)
+
 srcs="
+$lib_srcs
 $root/vex/difference/main.c
 $root/vex/difference/diff_engine.c
 $root/vex/difference/difference_printer.c
+$root/vex/difference/difference_settings.c
 $root/vex/difference/difference_tui.c
 $root/vex/difference/snapshot_store.c
+$root/vex/difference/nio/difference_memory.c
+$root/vex/determinant/nio/determinant_memory.c
+$root/vex/determinant/ui/field/terminal_text_area.c
 $root/vex/determinant/ui/panel/terminal_diff_panel.c
 $root/vex/determinant/ui/surface/terminal_canvas.c
 $root/vex/determinant/ui/surface/terminal_surface.c
@@ -20,11 +27,15 @@ $root/vex/determinant/ui/compositor/terminal_compositor.c
 $root/vex/determinant/events/terminal_input.c
 $root/vex/re/io/file/file.c
 $root/vex/re/io/file/file_event.c
+$root/vex/re/primitive/vex-string.c
 $root/vex/re/nio/mem.c
 $root/vex/re/nio/pool.c
 $root/vex/re/nio/arena.c
 $root/vex/re/nio/transient.c
 $root/vex/re/atomic/spin_lock.c
+$root/vex/hotcwap/manifest.c
+$root/vex/hotcwap/ledger.c
+$root/vex/hotcwap/nio/hotcwap_memory.c
 "
 
 need_build=0
@@ -44,8 +55,8 @@ if [ "$need_build" -eq 1 ]; then
     # shellcheck disable=SC2086
     clang -std=gnu23 -O2 -Wall -Wextra -Werror \
         -I"$root/lib" -I"$root/lib/lang" \
-        -I"$root/vex" -I"$root/vex/re" -I"$root/vex/determinant" -I"$root/vex/difference" \
-        -framework CoreServices \
+        -I"$root/vex" -I"$root/vex/re" -I"$root/vex/vexspoke" -I"$root/vex/hotcwap" -I"$root/vex/determinant" -I"$root/vex/difference" \
+        -lm -framework CoreServices \
         -o "$bin" $srcs
 fi
 
