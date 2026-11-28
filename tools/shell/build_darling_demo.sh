@@ -31,7 +31,6 @@ includes=(
     -iquote "$root/vex/graphvex/darling"
     -iquote "$root/vex/graphvex/darling/test"
     -iquote "$root/vex/graphvex/compositor"
-    -iquote "$root/vex/graphvex/image"
     -iquote "$root/vex/graphvex/datamosh"
     -iquote "$root/vex/graphvex/meld"
     -iquote "$root/vex/graphvex/ramon"
@@ -70,7 +69,7 @@ compile_obj "$root/vex/graphvex/api/metal/mtl_vpool.m" "$obj_dir/mtl_vpool.o" "$
 compile_obj "$root/vex/sandcastles/nio/secure_mem.c" "$obj_dir/secure_mem.o" "$root/vex/sandcastles/nio/nio.h"
 compile_obj "$root/vex/graphvex/compositor/source/source_cocoa.m" "$obj_dir/source_cocoa.o" "$root/vex/graphvex/compositor/source/source.h"
 compile_obj "$root/vex/graphvex/compositor/text/text_cocoa.m" "$obj_dir/text_cocoa.o" "$root/vex/graphvex/compositor/text/text.h"
-compile_obj "$root/vex/graphvex/image/io/image_io_cocoa.m" "$obj_dir/image_io_cocoa.o" "$root/vex/graphvex/image/io/image_io.h"
+compile_obj "$root/vex/graphvex/api/image/io/image_io_cocoa.m" "$obj_dir/image_io_cocoa.o" "$root/vex/graphvex/api/image/io/image_io.h"
 compile_obj "$root/vex/graphvex/datamosh/avf/avf_decoder_cocoa.m" "$obj_dir/avf_decoder_cocoa.o" "$root/vex/graphvex/datamosh/avf/avf_decoder.h"
 compile_obj "$root/vex/graphvex/datamosh/avf/avf_convert_cocoa.m" "$obj_dir/avf_convert_cocoa.o" "$root/vex/graphvex/datamosh/avf/avf_convert.h"
 compile_obj "$root/vex/lifetime/window/traffic_light_cocoa.m" "$obj_dir/traffic_light_cocoa.o" "$root/vex/lifetime/window/window.h"
@@ -97,7 +96,6 @@ done < <(
         "$root/vex/lifetime/nio" \
         "$root/vex/graphvex/api" \
         "$root/vex/graphvex/compositor" \
-        "$root/vex/graphvex/image" \
         "$root/vex/graphvex/datamosh" \
         "$root/vex/graphvex/meld" \
         "$root/vex/graphvex/ramon" \
