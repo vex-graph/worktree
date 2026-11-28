@@ -70,8 +70,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "Clang")
 endif()
 
 # Common compile flags shared by every target (INTERFACE library).
-add_library(vex_common_flags INTERFACE
-        vex/graphvex/ramon/ramon.h)
+add_library(vex_common_flags INTERFACE)
 target_compile_options(vex_common_flags INTERFACE -std=gnu23 -Wall -Wextra)
 if(VEXGRAPH_COMPILER_HEADERS)
     target_compile_options(vex_common_flags INTERFACE -isystem "${VEXGRAPH_COMPILER_HEADERS}")
@@ -285,7 +284,7 @@ vex_add_repo(
 # ============================================================================
 set(RE_FRAMEWORKS "")
 if(APPLE)
-    set(RE_FRAMEWORKS AppKit CoreFoundation CoreServices)
+    set(RE_FRAMEWORKS AppKit Foundation CoreFoundation CoreServices)
 endif()
 vex_add_repo(
     NAME vex_re
@@ -343,7 +342,7 @@ endif()
 vex_add_repo(
     NAME vex_samplerate
     DIR "${VEXGRAPH_ROOT}/vex/samplerate"
-    DEPS vex_vexspoke
+    DEPS vex_graphvex_api vex_vexspoke
     FRAMEWORKS ${SAMPLERATE_FRAMEWORKS}
 )
 
@@ -445,6 +444,7 @@ vex_add_repo(
     MRC_FILES
         "${VEXGRAPH_ROOT}/vex/graphvex/api/metal/mtl_graphics.m"
         "${VEXGRAPH_ROOT}/vex/graphvex/api/metal/mtl_vpool.m"
+        "${VEXGRAPH_ROOT}/vex/graphvex/api/metal/mtl_lane.m"
 )
 
 vex_add_repo(
@@ -459,6 +459,25 @@ vex_add_repo(
     DIR "${VEXGRAPH_ROOT}/vex/graphvex/meld"
     EXTRA_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/graphvex"
     DEPS vex_graphvex_api vex_vexspoke
+)
+
+vex_add_repo(
+    NAME vex_graphvex_ramon
+    DIR "${VEXGRAPH_ROOT}/vex/graphvex/ramon"
+    EXTRA_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/graphvex"
+    DEPS vex_graphvex_api vex_re
+)
+
+set(DATAMOSH_FRAMEWORKS "")
+if(APPLE)
+    set(DATAMOSH_FRAMEWORKS AVFoundation CoreMedia CoreVideo CoreGraphics IOSurface Foundation)
+endif()
+vex_add_repo(
+    NAME vex_graphvex_datamosh
+    DIR "${VEXGRAPH_ROOT}/vex/graphvex/datamosh"
+    EXTRA_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/graphvex"
+    DEPS vex_graphvex_api vex_re
+    FRAMEWORKS ${DATAMOSH_FRAMEWORKS}
 )
 
 # darling bridges graphvex/api, compositor (collage), meld, and lifetime.
@@ -495,7 +514,7 @@ vex_add_repo(
         "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/highlighting/highlighting_page.c"
         "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/markdown/markdown_page.c"
         "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/scene3d/scene3d_page.c"
-    DEPS vex_graphvex_api vex_graphvex_compositor vex_graphvex_meld vex_lifetime vex_vexspoke
+    DEPS vex_graphvex_api vex_graphvex_compositor vex_graphvex_meld vex_graphvex_ramon vex_graphvex_datamosh vex_lifetime vex_vexspoke
 )
 
 vex_add_repo(
