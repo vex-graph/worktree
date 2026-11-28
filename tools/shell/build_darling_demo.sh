@@ -66,6 +66,7 @@ compile_obj() {
 
 compile_obj "$root/vex/graphvex/api/metal/mtl_graphics.m" "$obj_dir/mtl_graphics.o" "$root/vex/graphvex/api/metal/mtl_internal.h"
 compile_obj "$root/vex/graphvex/api/metal/mtl_vpool.m" "$obj_dir/mtl_vpool.o" "$root/vex/graphvex/api/metal/mtl_internal.h"
+compile_obj "$root/vex/graphvex/api/metal/mtl_lane.m" "$obj_dir/mtl_lane.o" "$root/vex/graphvex/api/metal/mtl_lane.h"
 compile_obj "$root/vex/sandcastles/nio/secure_mem.c" "$obj_dir/secure_mem.o" "$root/vex/sandcastles/nio/nio.h"
 compile_obj "$root/vex/graphvex/compositor/source/source_cocoa.m" "$obj_dir/source_cocoa.o" "$root/vex/graphvex/compositor/source/source.h"
 compile_obj "$root/vex/graphvex/compositor/text/text_cocoa.m" "$obj_dir/text_cocoa.o" "$root/vex/graphvex/compositor/text/text.h"
@@ -78,6 +79,7 @@ compile_obj "$root/vex/lifetime/window/menu_bar_cocoa.m" "$obj_dir/menu_bar_coco
 compile_obj "$root/vex/lifetime/window/status_bar_cocoa.m" "$obj_dir/status_bar_cocoa.o" "$root/vex/lifetime/window/status_bar.h"
 compile_obj "$root/vex/lifetime/window/file_dialog_cocoa.m" "$obj_dir/file_dialog_cocoa.o" "$root/vex/lifetime/window/file_dialog.h"
 compile_obj "$root/vex/re/clipboard/clipboard_mac.m" "$obj_dir/clipboard_mac.o" "$root/vex/re/clipboard/clipboard.h"
+compile_obj "$root/vex/re/io/dialog/re_file_dialog_cocoa.m" "$obj_dir/re_file_dialog_cocoa.o" "$root/vex/re/io/dialog/re_file_dialog.h"
 
 c_srcs=()
 while IFS= read -r f; do
@@ -135,6 +137,7 @@ clang -std=gnu23 -g -O2 -Wall -Wextra -Werror \
     "${c_srcs[@]}" "${demo_srcs[@]}" \
     "$obj_dir/mtl_graphics.o" \
     "$obj_dir/mtl_vpool.o" \
+    "$obj_dir/mtl_lane.o" \
     "$obj_dir/secure_mem.o" \
     "$obj_dir/source_cocoa.o" \
     "$obj_dir/text_cocoa.o" \
@@ -147,6 +150,7 @@ clang -std=gnu23 -g -O2 -Wall -Wextra -Werror \
     "$obj_dir/status_bar_cocoa.o" \
     "$obj_dir/file_dialog_cocoa.o" \
     "$obj_dir/clipboard_mac.o" \
+    "$obj_dir/re_file_dialog_cocoa.o" \
     -framework Foundation -framework Metal -framework QuartzCore -framework AppKit \
     -framework CoreGraphics -framework CoreText -framework CoreVideo -framework IOKit \
     -framework AVFoundation -framework CoreMedia \
