@@ -70,7 +70,8 @@ if(CMAKE_C_COMPILER_ID MATCHES "Clang")
 endif()
 
 # Common compile flags shared by every target (INTERFACE library).
-add_library(vex_common_flags INTERFACE)
+add_library(vex_common_flags INTERFACE
+        vex/graphvex/ramon/ramon.h)
 target_compile_options(vex_common_flags INTERFACE -std=gnu23 -Wall -Wextra)
 if(VEXGRAPH_COMPILER_HEADERS)
     target_compile_options(vex_common_flags INTERFACE -isystem "${VEXGRAPH_COMPILER_HEADERS}")
