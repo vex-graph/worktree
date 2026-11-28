@@ -31,7 +31,10 @@ includes=(
     -iquote "$root/vex/graphvex/darling"
     -iquote "$root/vex/graphvex/darling/test"
     -iquote "$root/vex/graphvex/compositor"
+    -iquote "$root/vex/graphvex/image"
+    -iquote "$root/vex/graphvex/datamosh"
     -iquote "$root/vex/graphvex/meld"
+    -iquote "$root/vex/graphvex/ramon"
     -iquote "$root/vex/graphvex/api"
     -iquote "$root/vex/graphvex"
     -iquote "$root/vex/lifetime"
@@ -67,10 +70,14 @@ compile_obj "$root/vex/graphvex/api/metal/mtl_vpool.m" "$obj_dir/mtl_vpool.o" "$
 compile_obj "$root/vex/sandcastles/nio/secure_mem.c" "$obj_dir/secure_mem.o" "$root/vex/sandcastles/nio/nio.h"
 compile_obj "$root/vex/graphvex/compositor/source/source_cocoa.m" "$obj_dir/source_cocoa.o" "$root/vex/graphvex/compositor/source/source.h"
 compile_obj "$root/vex/graphvex/compositor/text/text_cocoa.m" "$obj_dir/text_cocoa.o" "$root/vex/graphvex/compositor/text/text.h"
+compile_obj "$root/vex/graphvex/image/io/image_io_cocoa.m" "$obj_dir/image_io_cocoa.o" "$root/vex/graphvex/image/io/image_io.h"
+compile_obj "$root/vex/graphvex/datamosh/avf/avf_decoder_cocoa.m" "$obj_dir/avf_decoder_cocoa.o" "$root/vex/graphvex/datamosh/avf/avf_decoder.h"
+compile_obj "$root/vex/graphvex/datamosh/avf/avf_convert_cocoa.m" "$obj_dir/avf_convert_cocoa.o" "$root/vex/graphvex/datamosh/avf/avf_convert.h"
 compile_obj "$root/vex/lifetime/window/traffic_light_cocoa.m" "$obj_dir/traffic_light_cocoa.o" "$root/vex/lifetime/window/window.h"
 compile_obj "$root/vex/lifetime/window/window_cocoa.m" "$obj_dir/window_cocoa.o" "$root/vex/lifetime/window/window.h"
 compile_obj "$root/vex/lifetime/window/menu_bar_cocoa.m" "$obj_dir/menu_bar_cocoa.o" "$root/vex/lifetime/window/menu_bar.h"
 compile_obj "$root/vex/lifetime/window/status_bar_cocoa.m" "$obj_dir/status_bar_cocoa.o" "$root/vex/lifetime/window/status_bar.h"
+compile_obj "$root/vex/lifetime/window/file_dialog_cocoa.m" "$obj_dir/file_dialog_cocoa.o" "$root/vex/lifetime/window/file_dialog.h"
 compile_obj "$root/vex/re/clipboard/clipboard_mac.m" "$obj_dir/clipboard_mac.o" "$root/vex/re/clipboard/clipboard.h"
 
 c_srcs=()
@@ -90,7 +97,10 @@ done < <(
         "$root/vex/lifetime/nio" \
         "$root/vex/graphvex/api" \
         "$root/vex/graphvex/compositor" \
+        "$root/vex/graphvex/image" \
+        "$root/vex/graphvex/datamosh" \
         "$root/vex/graphvex/meld" \
+        "$root/vex/graphvex/ramon" \
         "$root/vex/graphvex/darling" \
         -name '*.c' \
         -not -name 'hello.c' \
@@ -130,13 +140,18 @@ clang -std=gnu23 -g -O2 -Wall -Wextra -Werror \
     "$obj_dir/secure_mem.o" \
     "$obj_dir/source_cocoa.o" \
     "$obj_dir/text_cocoa.o" \
+    "$obj_dir/image_io_cocoa.o" \
+    "$obj_dir/avf_decoder_cocoa.o" \
+    "$obj_dir/avf_convert_cocoa.o" \
     "$obj_dir/traffic_light_cocoa.o" \
     "$obj_dir/window_cocoa.o" \
     "$obj_dir/menu_bar_cocoa.o" \
     "$obj_dir/status_bar_cocoa.o" \
+    "$obj_dir/file_dialog_cocoa.o" \
     "$obj_dir/clipboard_mac.o" \
     -framework Foundation -framework Metal -framework QuartzCore -framework AppKit \
     -framework CoreGraphics -framework CoreText -framework CoreVideo -framework IOKit \
+    -framework AVFoundation -framework CoreMedia \
     -framework IOSurface -framework ImageIO -framework CoreFoundation -framework CoreServices \
     -lm -lpthread \
     -o "$out_tmp"
