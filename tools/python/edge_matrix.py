@@ -58,6 +58,32 @@ PRESETS: Dict[str, Dict[str, List[str]]] = {
         "variable_len": ["off_0", "on_23_exact", "24_overflow", "64_trunc"],
         "varchar_limit": ["off_0", "on_exact", "limit_plus_1", "mid_utf8"],
     },
+    "text-inputs": {
+        "mode": ["off_single", "on_multiline", "masked_password"],
+        "text_val": ["off_empty", "on_hello", "nullptr", "max_len_clip"],
+        "edit_op": ["off_none", "on_type_backspace", "paste_undo", "select_all"],
+        "state": ["off_normal", "on_readonly", "error_state", "disabled"],
+    },
+    "toggles-pickers": {
+        "toggle_state": ["off_false", "on_true", "indeterminate"],
+        "range_vals": ["off_valid", "on_swapped_min_max", "equal_bounds", "nan_inf"],
+        "picker_val": ["off_default", "on_custom_rgba", "oob_month_day", "feb_29_leap"],
+    },
+    "overlays-feedback": {
+        "overlay_kind": ["off_tooltip", "on_popover", "sheet_modal", "command_palette", "toast_stack"],
+        "lifecycle": ["off_closed", "on_open_close", "double_open", "esc_outside_dismiss"],
+        "query_tick": ["off_0", "on_filter_match", "auto_dismiss_timeout", "nan_dt"],
+    },
+    "media-scene-gif": {
+        "source": ["off_procedural_gif", "on_synthetic_video", "avf_missing_file", "meld_3d_ring"],
+        "playback": ["off_paused", "on_playing", "seek_end", "nan_rate"],
+        "orbit_zoom": ["off_default", "on_drag_orbit", "wireframe_toggle", "singular_dist"],
+    },
+    "markdown-flavors": {
+        "flavor": ["off_default", "on_github_strict", "discord_spoilers"],
+        "table_shape": ["off_none", "on_valid_gfm", "bad_col_count", "no_divider"],
+        "inline_syntax": ["off_plain", "on_spoilers_tasks", "nested_delims", "empty_nullptr"],
+    },
 }
 
 
