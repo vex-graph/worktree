@@ -434,13 +434,13 @@ vex_add_repo(
 # ============================================================================
 set(GRAPHVEX_API_FRAMEWORKS "")
 if(APPLE)
-    set(GRAPHVEX_API_FRAMEWORKS Metal AppKit Foundation QuartzCore CoreGraphics)
+    set(GRAPHVEX_API_FRAMEWORKS Metal AppKit Foundation CoreFoundation QuartzCore CoreGraphics ImageIO IOSurface)
 endif()
 vex_add_repo(
     NAME vex_graphvex_api
     DIR "${VEXGRAPH_ROOT}/vex/graphvex/api"
     EXTRA_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/graphvex"
-    DEPS vex_re
+    DEPS vex_sandcastles vex_re
     FRAMEWORKS ${GRAPHVEX_API_FRAMEWORKS}
     MRC_FILES
         "${VEXGRAPH_ROOT}/vex/graphvex/api/metal/mtl_graphics.m"
