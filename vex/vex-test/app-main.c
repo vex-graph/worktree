@@ -179,7 +179,7 @@ AppScene *App_attach(Frame *frame) {
 
         Panel_setAnchor(card, PART_TOP_LEFT);
 
-        Panel_setOffset(card, startX + (f32) i * (APP_CARD_WIDTH + APP_CARD_GAP), y);
+        Panel_setLocation(card, startX + (f32) i * (APP_CARD_WIDTH + APP_CARD_GAP), y);
 
         Panel_setRadius(card, 18.0f);
 
