@@ -347,8 +347,8 @@ vex_add_repo(
 )
 
 vex_add_repo(
-    NAME vex_language
-    DIR "${VEXGRAPH_ROOT}/vex/language"
+    NAME vex_parse
+    DIR "${VEXGRAPH_ROOT}/vex/parse"
     DEPS vex_vexspoke
 )
 
@@ -548,13 +548,13 @@ vex_add_repo(
 vex_add_repo(
     NAME vex_primeagen
     DIR "${VEXGRAPH_ROOT}/vex/primeagen"
-    DEPS vex_determinant vex_hotcwap vex_api_haven vex_sesh vex_harness vex_language vex_vexspoke
+    DEPS vex_determinant vex_hotcwap vex_api_haven vex_sesh vex_harness vex_parse vex_vexspoke
 )
 
 vex_add_repo(
     NAME vex_semicolon
     DIR "${VEXGRAPH_ROOT}/vex/semicolon"
-    DEPS vex_determinant vex_language vex_difference vex_vexspoke
+    DEPS vex_determinant vex_parse vex_difference vex_vexspoke
 )
 
 vex_add_repo(
