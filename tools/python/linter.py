@@ -686,6 +686,7 @@ MEMORY_ALLOC_TIERS = (
     "vex/graphvex/api/",       # core
     "vex/graphvex/darling/",   # core
     "vex/language/",           # core
+    "vex/parse/",              # core
     "vex/samplerate/",         # core
     "vex/harness/",            # core
     "vex/sesh/",               # core
@@ -874,17 +875,17 @@ class Linter:
         roles = (
             ("lib/",
              ["lifetime/", "re/", "nio/", "vexspoke/", "darling/", "hotcwap/",
-              "hot/", "api/", "determinant/", "samplerate/", "language/",
+              "hot/", "api/", "determinant/", "samplerate/", "language/", "parse/",
               "sesh/", "harness/", "darkbase/", "primeagen/", "semicolon/"],
              "lifetime (floor)"),
             ("vex/lifetime/",
              ["darling/", "api/", "hot/", "hotcwap/", "determinant/",
-              "samplerate/", "language/", "sesh/", "harness/", "darkbase/",
+              "samplerate/", "language/", "parse/", "sesh/", "harness/", "darkbase/",
               "primeagen/", "semicolon/"],
              "lifetime (substrate)"),
             ("vex/re/",
              ["vexspoke/", "oop/", "util/", "darling/", "hotcwap/", "window/",
-              "hot/", "api/", "determinant/", "samplerate/", "language/",
+              "hot/", "api/", "determinant/", "samplerate/", "language/", "parse/",
               "sesh/", "harness/", "darkbase/", "primeagen/", "semicolon/"],
              "lifetime (allocator/storage)"),
             ("vex/vexspoke/",
