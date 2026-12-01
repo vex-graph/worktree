@@ -8,13 +8,16 @@ out_dir="$root/vex/semicolon/.build"
 bin="$out_dir/semicolon"
 
 lib_srcs=$(find "$root/lib" -name '*.c' -not -path '*/test/*' -not -path '*/tests/*' | sort)
-parse_srcs=$(find "$root/vex/parse" -name '*.c' -not -path '*/test/*' -not -path '*/tests/*' | sort)
+parse_srcs=$(find "$root/vex/parse" -name '*.c' -not -path '*/test/*' -not -path '*/tests/*' -not -path '*/corpus/*' | sort)
 semicolon_srcs=$(find "$root/vex/semicolon" -name '*.c' -not -path '*/test/*' -not -path '*/tests/*' | sort)
+regex_srcs=$(find "$root/vex/vexspoke/regex" -name '*.c' | sort)
 
 srcs="
 $lib_srcs
 $parse_srcs
 $semicolon_srcs
+$regex_srcs
+$root/vex/vexspoke/nio/vexspoke_memory.c
 $root/vex/determinant/nio/determinant_memory.c
 $root/vex/determinant/ui/surface/terminal_canvas.c
 $root/vex/determinant/ui/surface/terminal_surface.c

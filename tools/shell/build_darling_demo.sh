@@ -70,14 +70,14 @@ compile_obj "$root/vex/graphvex/api/metal/mtl_lane.m" "$obj_dir/mtl_lane.o" "$ro
 compile_obj "$root/vex/sandcastles/nio/secure_mem.c" "$obj_dir/secure_mem.o" "$root/vex/sandcastles/nio/nio.h"
 compile_obj "$root/vex/graphvex/compositor/source/source_cocoa.m" "$obj_dir/source_cocoa.o" "$root/vex/graphvex/compositor/source/source.h"
 compile_obj "$root/vex/graphvex/compositor/text/text_cocoa.m" "$obj_dir/text_cocoa.o" "$root/vex/graphvex/compositor/text/text.h"
+compile_obj "$root/vex/graphvex/darling/frame/frame_chrome_cocoa.m" "$obj_dir/frame_chrome_cocoa.o" "$root/vex/graphvex/darling/frame/frame_chrome_internal.h"
 compile_obj "$root/vex/graphvex/api/image/io/image_io_cocoa.m" "$obj_dir/image_io_cocoa.o" "$root/vex/graphvex/api/image/io/image_io.h"
 compile_obj "$root/vex/graphvex/datamosh/avf/avf_decoder_cocoa.m" "$obj_dir/avf_decoder_cocoa.o" "$root/vex/graphvex/datamosh/avf/avf_decoder.h"
 compile_obj "$root/vex/graphvex/datamosh/avf/avf_convert_cocoa.m" "$obj_dir/avf_convert_cocoa.o" "$root/vex/graphvex/datamosh/avf/avf_convert.h"
-compile_obj "$root/vex/lifetime/window/traffic_light_cocoa.m" "$obj_dir/traffic_light_cocoa.o" "$root/vex/lifetime/window/window.h"
 compile_obj "$root/vex/lifetime/window/window_cocoa.m" "$obj_dir/window_cocoa.o" "$root/vex/lifetime/window/window.h"
-compile_obj "$root/vex/lifetime/window/menu_bar_cocoa.m" "$obj_dir/menu_bar_cocoa.o" "$root/vex/lifetime/window/menu_bar.h"
-compile_obj "$root/vex/lifetime/window/status_bar_cocoa.m" "$obj_dir/status_bar_cocoa.o" "$root/vex/lifetime/window/status_bar.h"
-compile_obj "$root/vex/lifetime/window/file_dialog_cocoa.m" "$obj_dir/file_dialog_cocoa.o" "$root/vex/lifetime/window/file_dialog.h"
+compile_obj "$root/vex/lifetime/dialog/menu_bar_cocoa.m" "$obj_dir/menu_bar_cocoa.o" "$root/vex/lifetime/dialog/menu_bar.h"
+compile_obj "$root/vex/lifetime/dialog/status_bar_cocoa.m" "$obj_dir/status_bar_cocoa.o" "$root/vex/lifetime/dialog/status_bar.h"
+compile_obj "$root/vex/lifetime/dialog/file_dialog_cocoa.m" "$obj_dir/file_dialog_cocoa.o" "$root/vex/lifetime/dialog/file_dialog.h"
 compile_obj "$root/vex/re/clipboard/clipboard_mac.m" "$obj_dir/clipboard_mac.o" "$root/vex/re/clipboard/clipboard.h"
 compile_obj "$root/vex/re/io/dialog/re_file_dialog_cocoa.m" "$obj_dir/re_file_dialog_cocoa.o" "$root/vex/re/io/dialog/re_file_dialog.h"
 
@@ -141,10 +141,10 @@ clang -std=gnu23 -g -O2 -Wall -Wextra -Werror \
     "$obj_dir/secure_mem.o" \
     "$obj_dir/source_cocoa.o" \
     "$obj_dir/text_cocoa.o" \
+    "$obj_dir/frame_chrome_cocoa.o" \
     "$obj_dir/image_io_cocoa.o" \
     "$obj_dir/avf_decoder_cocoa.o" \
     "$obj_dir/avf_convert_cocoa.o" \
-    "$obj_dir/traffic_light_cocoa.o" \
     "$obj_dir/window_cocoa.o" \
     "$obj_dir/menu_bar_cocoa.o" \
     "$obj_dir/status_bar_cocoa.o" \
