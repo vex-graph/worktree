@@ -465,7 +465,7 @@ vex_add_repo(
     NAME vex_graphvex_ramon
     DIR "${VEXGRAPH_ROOT}/vex/graphvex/ramon"
     EXTRA_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/graphvex"
-    DEPS vex_graphvex_api vex_re
+    DEPS vex_graphvex_api vex_vexspoke vex_re
 )
 
 set(DATAMOSH_FRAMEWORKS "")
@@ -476,13 +476,27 @@ vex_add_repo(
     NAME vex_graphvex_datamosh
     DIR "${VEXGRAPH_ROOT}/vex/graphvex/datamosh"
     EXTRA_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/graphvex"
-    DEPS vex_graphvex_api vex_re
+    DEPS vex_graphvex_api vex_vexspoke vex_re
     FRAMEWORKS ${DATAMOSH_FRAMEWORKS}
+)
+
+set(GRAPHVEX_WINDOW_FRAMEWORKS "")
+if(APPLE)
+    set(GRAPHVEX_WINDOW_FRAMEWORKS AppKit Foundation QuartzCore CoreGraphics CoreVideo IOSurface)
+endif()
+vex_add_repo(
+    NAME vex_graphvex_window
+    DIR "${VEXGRAPH_ROOT}/vex/graphvex/window"
+    EXTRA_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/graphvex"
+    DEPS vex_graphvex_api vex_lifetime vex_vexspoke
+    TEST_DEPS vex_graphvex_compositor
+    FRAMEWORKS ${GRAPHVEX_WINDOW_FRAMEWORKS}
 )
 
 # darling bridges graphvex/api, compositor (collage), meld, and lifetime.
 # Legacy pre-rewrite api_old files (referencing ui/element.h, graphics/graphics.h,
 # lang/image.h, vulkan/surface.h) are excluded until migrated or removed.
+file(GLOB_RECURSE DARLING_PAGE_SOURCES CONFIGURE_DEPENDS "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/*.c")
 vex_add_repo(
     NAME vex_graphvex_darling
     DIR "${VEXGRAPH_ROOT}/vex/graphvex/darling"
@@ -496,25 +510,9 @@ vex_add_repo(
     TEST_INCLUDE_DIRS "${VEXGRAPH_ROOT}/vex/graphvex/darling/test"
     TEST_EXTRA_SOURCES
         "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/app/demo_shell.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/transforms/transforms_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/anchoring/anchoring_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/radius/radius_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/borders/borders_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/clipping/clipping_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/shadows/shadows_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/transparency/transparency_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/images/images_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/compositor/compositor_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/filters/filters_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/scroll/scroll_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/layout/layout_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/text/text_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/events/events_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/widgets/widgets_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/highlighting/highlighting_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/markdown/markdown_page.c"
-        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/pages/scene3d/scene3d_page.c"
-    DEPS vex_graphvex_api vex_graphvex_compositor vex_graphvex_meld vex_graphvex_ramon vex_graphvex_datamosh vex_lifetime vex_vexspoke
+        "${VEXGRAPH_ROOT}/vex/graphvex/darling/test/edge_exhaust.c"
+        ${DARLING_PAGE_SOURCES}
+    DEPS vex_graphvex_api vex_graphvex_compositor vex_graphvex_meld vex_graphvex_ramon vex_graphvex_datamosh vex_graphvex_window vex_lifetime vex_vexspoke
 )
 
 vex_add_repo(
@@ -554,7 +552,7 @@ vex_add_repo(
 vex_add_repo(
     NAME vex_semicolon
     DIR "${VEXGRAPH_ROOT}/vex/semicolon"
-    DEPS vex_determinant vex_parse vex_difference vex_vexspoke
+    DEPS vex_graphvex_darling vex_determinant vex_parse vex_difference vex_vexspoke
 )
 
 vex_add_repo(
