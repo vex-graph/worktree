@@ -170,9 +170,22 @@ function(vex_add_repo)
     else()
         file(GLOB_RECURSE _all_srcs CONFIGURE_DEPENDS "${R_DIR}/*.c")
     endif()
+    file(GLOB_RECURSE _all_hdrs CONFIGURE_DEPENDS "${R_DIR}/*.h")
     list(FILTER _all_srcs EXCLUDE REGEX "/(\\.b|\\.git|CMakeFiles|cmake-build[^/]*|target)/")
+    list(FILTER _all_hdrs EXCLUDE REGEX "/(\\.b|\\.git|CMakeFiles|cmake-build[^/]*|target)/")
     foreach(_ex IN LISTS R_EXCLUDE_REGEX)
         list(FILTER _all_srcs EXCLUDE REGEX "${_ex}")
+        list(FILTER _all_hdrs EXCLUDE REGEX "${_ex}")
+    endforeach()
+
+    set(_lib_hdrs "")
+    set(_test_hdrs "")
+    foreach(_h IN LISTS _all_hdrs)
+        if(_h MATCHES "/(test|tests|example|fixtures)/")
+            list(APPEND _test_hdrs "${_h}")
+        else()
+            list(APPEND _lib_hdrs "${_h}")
+        endif()
     endforeach()
 
     # Apply ARC vs MRC per .m source file.
@@ -213,13 +226,16 @@ function(vex_add_repo)
         endif()
     endforeach()
 
-    # Create STATIC or INTERFACE library for the repo.
+    # Create STATIC or INTERFACE library for the repo (include headers so IDEs index every .h).
     if(_lib_srcs)
-        add_library(${R_NAME} STATIC ${_lib_srcs})
+        add_library(${R_NAME} STATIC ${_lib_srcs} ${_lib_hdrs})
         set_target_properties(${R_NAME} PROPERTIES LINKER_LANGUAGE C)
         target_link_libraries(${R_NAME} PUBLIC vex_common_flags ${R_DEPS})
     else()
         add_library(${R_NAME} INTERFACE)
+        if(_lib_hdrs)
+            target_sources(${R_NAME} INTERFACE ${_lib_hdrs})
+        endif()
         target_link_libraries(${R_NAME} INTERFACE vex_common_flags ${R_DEPS})
     endif()
 
@@ -261,12 +277,18 @@ function(vex_add_repo)
         endif()
     endforeach()
 
-    # Keep non-main fixture/test-helper files indexed for LSP.
+    # Keep non-main fixture/test-helper files and test headers indexed for LSP/CLion.
     if(_fixture_srcs)
-        add_library(${R_NAME}_fixtures OBJECT EXCLUDE_FROM_ALL ${_fixture_srcs})
+        add_library(${R_NAME}_fixtures OBJECT EXCLUDE_FROM_ALL ${_fixture_srcs} ${_test_hdrs})
         set_target_properties(${R_NAME}_fixtures PROPERTIES LINKER_LANGUAGE C)
         target_link_libraries(${R_NAME}_fixtures PRIVATE ${R_NAME} ${R_TEST_DEPS})
         vex_iquote(${R_NAME}_fixtures PRIVATE "${R_DIR}" ${R_EXTRA_INCLUDE_DIRS} ${R_TEST_INCLUDE_DIRS} "${VEXGRAPH_VEXC_ROOT}/debug")
+    elseif(_test_hdrs AND _exe_srcs)
+        list(GET _exe_srcs 0 _first_exe_src)
+        vex_target_name_for_file("${_first_exe_src}" _first_exe_name)
+        if(TARGET "${_first_exe_name}")
+            target_sources(${_first_exe_name} PRIVATE ${_test_hdrs})
+        endif()
     endif()
 endfunction()
 
@@ -482,7 +504,7 @@ vex_add_repo(
 
 set(GRAPHVEX_WINDOW_FRAMEWORKS "")
 if(APPLE)
-    set(GRAPHVEX_WINDOW_FRAMEWORKS AppKit Foundation QuartzCore CoreGraphics CoreVideo IOSurface)
+    set(GRAPHVEX_WINDOW_FRAMEWORKS AppKit Foundation QuartzCore CoreGraphics CoreVideo IOSurface IOKit)
 endif()
 vex_add_repo(
     NAME vex_graphvex_window
@@ -579,6 +601,58 @@ if(EXISTS "${VEXGRAPH_ROOT}/vex/vex-test/app-main.c" AND EXISTS "${VEXGRAPH_ROOT
     set_target_properties(vex_test_host PROPERTIES LINKER_LANGUAGE C)
     target_link_libraries(vex_test_host PRIVATE vex_graphvex_darling vex_hotcwap vex_lifetime vex_vexspoke)
     vex_iquote(vex_test_host PRIVATE "${VEXGRAPH_ROOT}/vex/vex-test")
+endif()
+
+# ============================================================================
+# Metal Shader Precompilation (.metal to .metallib)
+# ============================================================================
+if(APPLE)
+    file(GLOB_RECURSE VEXGRAPH_METAL_SHADERS CONFIGURE_DEPENDS "${VEXGRAPH_ROOT}/vex/graphvex/*.metal")
+    list(FILTER VEXGRAPH_METAL_SHADERS EXCLUDE REGEX "/(\\.b|\\.git|CMakeFiles|cmake-build[^/]*|target)/")
+
+    execute_process(
+        COMMAND xcrun -sdk macosx metal --version
+        RESULT_VARIABLE _metal_probe_rc
+        OUTPUT_QUIET
+        ERROR_QUIET
+    )
+    set(VEXGRAPH_SHADER_OUT_DIR "${CMAKE_BINARY_DIR}/shaders")
+    if(_metal_probe_rc EQUAL 0 AND VEXGRAPH_METAL_SHADERS)
+        file(MAKE_DIRECTORY "${VEXGRAPH_SHADER_OUT_DIR}")
+        set(_metallib_outputs "")
+        foreach(_msl IN LISTS VEXGRAPH_METAL_SHADERS)
+            get_filename_component(_stem "${_msl}" NAME_WE)
+            set(_air "${VEXGRAPH_SHADER_OUT_DIR}/${_stem}.air")
+            set(_lib "${VEXGRAPH_SHADER_OUT_DIR}/${_stem}.metallib")
+            add_custom_command(
+                OUTPUT "${_air}"
+                COMMAND xcrun -sdk macosx metal -c -Wall -O2 "${_msl}" -o "${_air}"
+                DEPENDS "${_msl}"
+                COMMENT "Compiling Metal shader ${_stem}.metal"
+                VERBATIM
+            )
+            add_custom_command(
+                OUTPUT "${_lib}"
+                COMMAND xcrun -sdk macosx metallib "${_air}" -o "${_lib}"
+                DEPENDS "${_air}"
+                COMMENT "Linking Metal library ${_stem}.metallib"
+                VERBATIM
+            )
+            list(APPEND _metallib_outputs "${_lib}")
+        endforeach()
+        add_custom_target(vex_metal_shaders ALL
+            DEPENDS ${_metallib_outputs}
+            SOURCES ${VEXGRAPH_METAL_SHADERS}
+        )
+        add_dependencies(vex_graphvex_api vex_metal_shaders)
+        add_dependencies(vex_graphvex_compositor vex_metal_shaders)
+        add_dependencies(vex_graphvex_meld vex_metal_shaders)
+        list(LENGTH _metallib_outputs _msl_count)
+        message(STATUS "vexgraph Metal: precompiling ${_msl_count} shaders into ${VEXGRAPH_SHADER_OUT_DIR}/*.metallib")
+    else()
+        add_custom_target(vex_metal_shaders SOURCES ${VEXGRAPH_METAL_SHADERS})
+        message(STATUS "vexgraph Metal: MetalToolchain unavailable; runtime .metal loading active (re-run cmake after xcodebuild -downloadComponent MetalToolchain)")
+    endif()
 endif()
 
 # Summary
