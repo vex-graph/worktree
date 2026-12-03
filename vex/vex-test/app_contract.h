@@ -21,7 +21,7 @@
  * things that cross a swap are plain values carried by Hot_save/Hot_restore.
  */
 
-typedef struct Frame Frame;
+#include "darling/frame/frame.h"
 
 /**
  * Opaque per-generation scene handle returned by App_attach. The module decides
@@ -35,7 +35,7 @@ typedef struct AppScene AppScene;
  * Build the module's UI into the host-owned frame. Called once after the first
  * load and again after every successful swap. Returns nullptr on failure.
  */
-typedef AppScene *(*AppAttachFn)(Frame *frame);
+typedef AppScene *(*AppAttachFn)(Frame frame);
 
 /**
  * Advance the scene one frame on the owner thread. `nowSeconds` is the host

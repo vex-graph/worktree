@@ -79,8 +79,8 @@
  * f32 phase - frame-local animation phase reset on swap
  */
 struct AppScene {
-    Frame *frame;
-    Panel *cards[APP_CARD_COUNT];
+    Frame frame;
+    Panel cards[APP_CARD_COUNT];
     u32 cardCount;
     f32 pulseBias;
     i32 selected;
@@ -89,19 +89,19 @@ struct AppScene {
 
 static struct AppScene s_scene;
 
-static inline Frame *AppScene_frame(const struct AppScene *self)
+static inline Frame AppScene_frame(const struct AppScene *self)
 {
     return (*self).frame;
 }
-static inline fn AppScene_setFrame(struct AppScene *self, Frame *frame)
+static inline fn AppScene_setFrame(struct AppScene *self, Frame frame)
 {
     (*self).frame = frame;
 }
-static inline Panel *AppScene_cards(const struct AppScene *self, u32 index)
+static inline Panel AppScene_cards(const struct AppScene *self, u32 index)
 {
     return (*self).cards[index];
 }
-static inline fn AppScene_setCards(struct AppScene *self, u32 index, Panel *card)
+static inline fn AppScene_setCards(struct AppScene *self, u32 index, Panel card)
 {
     (*self).cards[index] = card;
 }
@@ -142,16 +142,16 @@ static const u32 s_cardColor[APP_CARD_COUNT] = {
 /** Drops the module's references to panels the host frame owns. Never frees. */
 static fn sceneForget(struct AppScene *scene) {
     for (u32 i = 0; i < APP_CARD_COUNT; i++)
-        AppScene_setCards(scene, i, nullptr);
+        AppScene_setCards(scene, i, Panel_zero());
     AppScene_setCardCount(scene, 0);
-    AppScene_setFrame(scene, nullptr);
+    AppScene_setFrame(scene, Frame_zero());
 }
 
 /** ── the app contract ──────────────────────────────────────────────────────── */
 
 /** Builds the card row into the host-owned frame and returns the scene. */
-AppScene *App_attach(Frame *frame) {
-    if (!frame) 
+AppScene *App_attach(Frame frame) {
+    if (!frame.pointer) 
         return nullptr;
 
     struct AppScene *self = &s_scene;
@@ -169,9 +169,9 @@ AppScene *App_attach(Frame *frame) {
     f32 y = (root.height - APP_CARD_HEIGHT) * 0.5f;
 
     for (u32 i = 0; i < APP_CARD_COUNT; i++) {
-        Panel *card = Panel(APP_CARD_WIDTH, APP_CARD_HEIGHT);
+        Panel card = Panel(APP_CARD_WIDTH, APP_CARD_HEIGHT);
 
-        if (!card) {
+        if (!card.pointer) {
             sceneForget(self);
 
             return nullptr;
@@ -188,7 +188,7 @@ AppScene *App_attach(Frame *frame) {
         Panel_setShadow(card, 0.0f, 8.0f, 24.0f, ColorRGBA_pack(0u, 0u, 0u, 90u));
 
         if (!Frame_add(frame, card)) {
-            Panel_destroy(card);
+            Panel_destroy(&card);
 
             sceneForget(self);
 
@@ -206,7 +206,7 @@ AppScene *App_attach(Frame *frame) {
 
 /** Advances one frame: the card row breathes, the selected card lifts. */
 fn App_frame(AppScene *scene, d64 nowSeconds) {
-    if (!scene || !AppScene_frame(scene)) 
+    if (!scene || !AppScene_frame(scene).pointer) 
         return;
 
     AppScene_setPhase(scene, (f32) nowSeconds + AppScene_pulseBias(scene));
@@ -214,9 +214,9 @@ fn App_frame(AppScene *scene, d64 nowSeconds) {
     f32 pulse = 0.5f + 0.5f * sinf(AppScene_phase(scene) * 6.28318530718f);
 
     for (u32 i = 0; i < AppScene_cardCount(scene); i++) {
-        Panel *card = AppScene_cards(scene, i);
+        Panel card = AppScene_cards(scene, i);
 
-        if (!card) 
+        if (!card.pointer) 
             continue;
 
         bool selected = (i32) i == AppScene_selected(scene);

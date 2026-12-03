@@ -43,7 +43,7 @@ static inline HotModule *Host_hot(const Host *self)
 {
     return (*self).hot;
 }
-static inline Frame *Host_frame(const Host *self)
+static inline Frame Host_frame(const Host *self)
 {
     return (*self).frame;
 }
@@ -103,7 +103,7 @@ static fn hostAttach(Host *host) {
  * Hot-reload notification. The outgoing image is still mapped in the retire
  * ring, so calling the OLD detach here is safe; then the new image rebuilds.
  */
-static fn hostReload(Application *app, u32 loaded, any userdata) {
+static fn hostReload(Application app, u32 loaded, any userdata) {
     (discard) app;
     (discard) loaded;
     Host *host = userdata;
@@ -115,7 +115,7 @@ static fn hostReload(Application *app, u32 loaded, any userdata) {
 }
 
 /** One frame: hand the clock to the module, which owns all drawing. */
-static fn hostTick(Application *app, any userdata) {
+static fn hostTick(Application app, any userdata) {
     (discard) app;
     Host *host = userdata;
     if (Host_frameFn(host) && Host_scene(host))
@@ -136,14 +136,14 @@ i32 main() {
         return 1;
 
     host.frame = Frame(APP_TITLE, APP_WIDTH, APP_HEIGHT);
-    if (!host.frame) {
+    if (!host.frame.pointer) {
         Hot_shutdown(host.hot);
         return 1;
     }
 
     host.app = Application(APP_TITLE);
-    if (!host.app) {
-        Frame_destroy(host.frame);
+    if (!host.app.pointer) {
+        Frame_destroy(&host.frame);
         Hot_shutdown(host.hot);
         return 1;
     }
@@ -154,18 +154,18 @@ i32 main() {
 
     u32 loaded = 0;
     if (Hot_poll(host.hot, &loaded) != HOT_OK) {
-        Frame_destroy(host.frame);
+        Frame_destroy(&host.frame);
         Hot_shutdown(host.hot);
         return 1;
     }
     hostAttach(&host);
     if (!host.attach || !host.frameFn) {
-        Frame_destroy(host.frame);
+        Frame_destroy(&host.frame);
         Hot_shutdown(host.hot);
         return 1;
     }
     if (!Application_addPollEvent(host.app, hostTick, &host)) {
-        Frame_destroy(host.frame);
+        Frame_destroy(&host.frame);
         Hot_shutdown(host.hot);
         return 1;
     }
@@ -174,8 +174,8 @@ i32 main() {
 
     if (host.detach)
         host.detach(host.scene);
-    Frame_destroy(host.frame);
-    Application_free(host.app);
+    Frame_destroy(&host.frame);
+    Application_free(&host.app);
     Hot_shutdown(host.hot);
     return 0;
 }

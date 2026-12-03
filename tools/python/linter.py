@@ -698,7 +698,7 @@ RE_FUNCTION_DEF = re.compile(
     r"^\s*(?:static\s+|inline\s+|const\s+|extern\s+|_Noreturn\s+|private\s+|public\s+|internal\s+|readonly\s+|final\s+)*"
     r"[A-Za-z_][A-Za-z0-9_]*[\s\*]+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 RE_ACCESSOR_DEF = re.compile(
-    r"^\s*(?:(?:static|inline|const|extern|_Noreturn|private|public|internal|readonly|final|struct|enum|union|unsigned|signed)\s+)*"
+    r"^\s*(?:(?:static|inline|const|volatile|extern|_Noreturn|private|public|internal|readonly|final|struct|enum|union|unsigned|signed)\s+)*"
     r"[A-Za-z_][A-Za-z0-9_]*[\s\*]+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 RE_DEREF_FIELD = re.compile(r"\(\*[^()\n]+\)\.\s*([A-Za-z_]\w*)")
 RE_FIELD_WRITE_AFTER = re.compile(

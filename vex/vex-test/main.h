@@ -19,8 +19,8 @@
  */
 typedef struct Host {
     HotModule *hot;
-    Frame *frame;
-    Application *app;
+    Frame frame;
+    Application app;
     AppScene *scene;
     AppAttachFn attach;
     AppFrameFn frameFn;

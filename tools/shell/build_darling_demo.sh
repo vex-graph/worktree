@@ -34,6 +34,7 @@ includes=(
     -iquote "$root/vex/graphvex/datamosh"
     -iquote "$root/vex/graphvex/meld"
     -iquote "$root/vex/graphvex/ramon"
+    -iquote "$root/vex/graphvex/window"
     -iquote "$root/vex/graphvex/api"
     -iquote "$root/vex/graphvex"
     -iquote "$root/vex/lifetime"
@@ -70,7 +71,10 @@ compile_obj "$root/vex/graphvex/api/metal/mtl_lane.m" "$obj_dir/mtl_lane.o" "$ro
 compile_obj "$root/vex/sandcastles/nio/secure_mem.c" "$obj_dir/secure_mem.o" "$root/vex/sandcastles/nio/nio.h"
 compile_obj "$root/vex/graphvex/compositor/source/source_cocoa.m" "$obj_dir/source_cocoa.o" "$root/vex/graphvex/compositor/source/source.h"
 compile_obj "$root/vex/graphvex/compositor/text/text_cocoa.m" "$obj_dir/text_cocoa.o" "$root/vex/graphvex/compositor/text/text.h"
-compile_obj "$root/vex/graphvex/darling/frame/frame_chrome_cocoa.m" "$obj_dir/frame_chrome_cocoa.o" "$root/vex/graphvex/darling/frame/frame_chrome_internal.h"
+compile_obj "$root/vex/graphvex/window/macos/macos_event.m" "$obj_dir/macos_event.o" "$root/vex/graphvex/window/macos/macos_window_internal.h"
+compile_obj "$root/vex/graphvex/window/macos/macos_effect.m" "$obj_dir/macos_effect.o" "$root/vex/graphvex/window/macos/macos_window_internal.h"
+compile_obj "$root/vex/graphvex/window/macos/macos_traffic_light.m" "$obj_dir/macos_traffic_light.o" "$root/vex/graphvex/window/macos/macos_window_internal.h"
+compile_obj "$root/vex/graphvex/window/macos/macos_window_cocoa.m" "$obj_dir/macos_window_cocoa.o" "$root/vex/graphvex/window/macos/macos_window_internal.h"
 compile_obj "$root/vex/graphvex/api/image/io/image_io_cocoa.m" "$obj_dir/image_io_cocoa.o" "$root/vex/graphvex/api/image/io/image_io.h"
 compile_obj "$root/vex/graphvex/datamosh/avf/avf_decoder_cocoa.m" "$obj_dir/avf_decoder_cocoa.o" "$root/vex/graphvex/datamosh/avf/avf_decoder.h"
 compile_obj "$root/vex/graphvex/datamosh/avf/avf_convert_cocoa.m" "$obj_dir/avf_convert_cocoa.o" "$root/vex/graphvex/datamosh/avf/avf_convert.h"
@@ -101,6 +105,7 @@ done < <(
         "$root/vex/graphvex/datamosh" \
         "$root/vex/graphvex/meld" \
         "$root/vex/graphvex/ramon" \
+        "$root/vex/graphvex/window" \
         "$root/vex/graphvex/darling" \
         -name '*.c' \
         -not -name 'hello.c' \
@@ -141,7 +146,10 @@ clang -std=gnu23 -g -O2 -Wall -Wextra -Werror \
     "$obj_dir/secure_mem.o" \
     "$obj_dir/source_cocoa.o" \
     "$obj_dir/text_cocoa.o" \
-    "$obj_dir/frame_chrome_cocoa.o" \
+    "$obj_dir/macos_event.o" \
+    "$obj_dir/macos_effect.o" \
+    "$obj_dir/macos_traffic_light.o" \
+    "$obj_dir/macos_window_cocoa.o" \
     "$obj_dir/image_io_cocoa.o" \
     "$obj_dir/avf_decoder_cocoa.o" \
     "$obj_dir/avf_convert_cocoa.o" \
