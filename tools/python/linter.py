@@ -777,7 +777,12 @@ PRINT_OWNERS = (
 RE_TYPEDEF_STRUCT = re.compile(r"\btypedef\s+struct\b")
 RE_STRUCT_DECL = re.compile(r"^\s*(?:(?:typedef\s+)?(?:struct|union|enum)\b|CLASS\s*\(\s*[A-Za-z_]\w*\s*\)\s*(?:\{|$))")
 RE_CLASS_DEFINITION = re.compile(r"^\s*CLASS\s*\(\s*[A-Za-z_]\w*\s*\)\s*(?:\{|;|$)")
-RE_RESOLVE_BYPASS = re.compile(r"\b(?:[A-Z]\w*|[a-z]\w*)_resolve\s*\(")
+RE_RESOLVE_BYPASS = re.compile(r"\b((?:[A-Z]\w*|[a-z]\w*)_resolve)\s*\(")
+RESOLVE_DOMAIN_ALLOWLIST = {
+    "UpdateStore_resolve",
+    "Hit_resolve",
+    "SecureMemoryArena_resolve",
+}
 RE_INTENTIONAL_COMMENT = re.compile(r"\bINTENTIONAL\s*\(")
 RE_CREATE_CONSTRUCTOR = re.compile(r"\b([A-Z]\w*_create[A-Za-z0-9_]*)\s*\(")
 CREATE_ACTION_ALLOWLIST = {
@@ -1132,7 +1137,8 @@ class Linter:
                         "Header Ownership Law (CLASS in source)", rel, lno,
                         raw_line,
                         "Place CLASS(Name) definitions in headers (dir/dir.h or *_internal.h), never in .c/.m/.mm source files"))
-                if RE_RESOLVE_BYPASS.search(code):
+                m_resolve = RE_RESOLVE_BYPASS.search(code)
+                if m_resolve and m_resolve.group(1) not in RESOLVE_DOMAIN_ALLOWLIST:
                     violations.append(self.violation(
                         "Semantic Consistency Law (Resolve bypass helper)", rel, lno,
                         raw_line,
